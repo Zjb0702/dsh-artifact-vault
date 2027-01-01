@@ -211,4 +211,21 @@ for (const key of ['badge.deleted', 'detail.deletedHint', 'stat.deleted', 'dsh.a
   assert.ok(zhKeys.has(key) && enKeys.has(key), `i18n key ${key} must exist in both dictionaries`)
 }
 
+// --- footer index-location list removed ------------------------------------
+assert.ok(!/footer\.dataDir/.test(source), 'the footer index-location hint (footer.dataDir) must stay removed')
+
+// --- C-drive analysis is manual-only ---------------------------------------
+assert.ok(/cdrive\.start/.test(source), 'the idle C-drive entry card must use the cdrive.start button label')
+assert.ok(/cdrive\.scanning/.test(source), 'the C-drive re-analyze button must show cdrive.scanning while loading')
+assert.ok(!/useEffect\(\(\) => \{\s*void load\(\)\s*\}, \[load\]\)\s*\n\s*const totalHome/.test(source), 'CDriveView must not auto-load on mount')
+const cdriveStart = source.indexOf('function CDriveView')
+const storageStart = source.indexOf('function StorageView')
+assert.ok(cdriveStart > 0 && storageStart > cdriveStart, 'CDriveView and StorageView must both exist')
+const cdriveSource = source.slice(cdriveStart, storageStart)
+assert.ok(!/useEffect\(\(\) => \{[\s\S]{0,200}void load\(\)/.test(cdriveSource), 'the CDriveView fragment must not contain a mount-time void load() effect')
+for (const key of ['cdrive.start', 'cdrive.scanning']) {
+  assert.ok(zhKeys.has(key) && enKeys.has(key), `i18n key ${key} must exist in both dictionaries`)
+}
+assert.ok(!zhKeys.has('footer.dataDir') && !enKeys.has('footer.dataDir'), 'footer.dataDir must not be in either dictionary')
+
 console.log('client smoke test passed: loader handshake, inject, settings seat, locale, styles, flat artifact list + batch delete, deleted-session status')

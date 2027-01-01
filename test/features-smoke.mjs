@@ -883,5 +883,69 @@ assert.equal(manyAll.status, 200)
 assert.deepEqual(JSON.parse(manyAll.body).removed.map((item) => item.id), [manyIds[1]], 'an empty id list reconciles every deleted session')
 assert.equal(existsSync(manyFolders[manyIds[1]]), false, 'the remaining deleted folder is recycled')
 
+// --- subagent workspaces: no folder on scan, legacy empty shells pruned ----
+// This segment builds its own ctx + records (see the note near the top).
+const subWork = path.join(root, 'sub-work')
+const subHome = path.join(root, 'sub-home')
+await mkdir(subWork, { recursive: true })
+await mkdir(subHome, { recursive: true })
+const subRootId = 'session-sub-root'
+const subChildId = 'session-sub-child'
+const subKeepId = 'session-sub-keep'
+const subRootHeader = { version: 1, id: subRootId, createdAt: T0, cwd: subWork, isSeeded: false }
+const subChildHeader = { version: 1, id: subChildId, createdAt: T0 + 1, cwd: subWork, isSeeded: false, parentSession: subRootId, origin: 'subagent' }
+const subKeepHeader = { version: 1, id: subKeepId, createdAt: T0 + 2, cwd: subWork, isSeeded: false, parentSession: subRootId, origin: 'subagent' }
+const subHeaders = { [subRootId]: subRootHeader, [subChildId]: subChildHeader, [subKeepId]: subKeepHeader }
+const subRecords = [subRootHeader, subChildHeader, subKeepHeader].map((h) => ({ header: h, live: false, persisted: true }))
+const subVault = createVault(stateCtxFor(subRecords, subHeaders), { dshHome: subHome, roots: [subWork], autoScan: false })
+await subVault.load()
+await subVault.scanNow({ force: true, max: 10 })
+
+// (a) a subagent gets no folder; its root still does.
+const subRootFolder = (await subVault.sessionDetail(subRootId))?.session?.folder
+assert.ok(subRootFolder && existsSync(subRootFolder), 'the root session still gets a workspace folder')
+const subChildDetail = await subVault.sessionDetail(subChildId)
+assert.equal(subChildDetail.session.folder, null, 'a subagent entry has no folder in the index')
+assert.equal(subChildDetail.session.workspace, null, 'a subagent entry reports no workspace')
+assert.equal(subVault.workspaceInfo({ id: subChildId, origin: 'subagent' }), null, 'workspaceInfo returns null for subagents')
+assert.equal(existsSync(subVault.folderOf({ id: subChildId, createdAt: T0 + 1, cwd: subWork })), false, 'scanning a subagent creates no shell folder')
+
+// (b) a legacy empty shell (tools/ + artifacts/, both empty) is pruned.
+await subVault.adopt({ sessionId: subChildId })
+const shellFolder = subVault.folderOf({ id: subChildId, createdAt: T0 + 1, cwd: subWork })
+assert.equal(existsSync(path.join(shellFolder, 'tools')), true, 'the legacy shell has an empty tools compartment')
+assert.equal(existsSync(path.join(shellFolder, 'artifacts')), true, 'the legacy shell has an empty artifacts compartment')
+const pruned = await subVault.pruneSubagentFolders()
+assert.equal(pruned.removed, 1, 'prune removes exactly the empty subagent shell')
+assert.equal(existsSync(shellFolder), false, 'the empty shell folder leaves the disk')
+assert.equal((await subVault.sessionDetail(subChildId)).session.folder, null, 'the pruned entry forgets its folder')
+
+// (c) a subagent folder that holds a file is kept and reported.
+await subVault.adopt({ sessionId: subKeepId })
+const keepFolder = subVault.folderOf({ id: subKeepId, createdAt: T0 + 2, cwd: subWork })
+await writeFile(path.join(keepFolder, 'artifacts', 'keep.txt'), 'keep')
+const prunedKeep = await subVault.pruneSubagentFolders()
+assert.equal(prunedKeep.removed, 0, 'prune removes nothing when the only shell holds a file')
+assert.ok(prunedKeep.kept.includes(subKeepId), 'the kept subagent id is reported')
+assert.equal(existsSync(keepFolder), true, 'a non-empty subagent folder stays on disk')
+assert.equal(existsSync(path.join(keepFolder, 'artifacts', 'keep.txt')), true, 'its file is untouched')
+
+// (d) POST /prune-subagent-folders exists, is fenced, and returns the result.
+const pruneRoutePath = `${ROUTE_BASE}/prune-subagent-folders`
+const rejectingPrune = makeRoutes({ connection: { requestRejection: () => 403 } }, subVault)
+  .find((route) => route.path === pruneRoutePath)
+assert.ok(rejectingPrune, 'a /prune-subagent-folders route must be registered')
+const rejectedPruneRes = fakeRes()
+await rejectingPrune.handler({ method: 'POST', url: pruneRoutePath, socket: { remoteAddress: '127.0.0.1' } }, rejectedPruneRes)
+assert.equal(rejectedPruneRes.status, 403, 'a rejected caller gets HTTP 403 from /prune-subagent-folders')
+const admittingPrune = makeRoutes({ connection: { requestRejection: () => undefined } }, subVault)
+  .find((route) => route.path === pruneRoutePath)
+const admittingPruneRes = fakeRes()
+await admittingPrune.handler({ method: 'POST', url: pruneRoutePath, socket: { remoteAddress: '127.0.0.1' } }, admittingPruneRes)
+assert.equal(admittingPruneRes.status, 200, 'the route answers HTTP 200 when admitted')
+const admittingPruneBody = JSON.parse(admittingPruneRes.body)
+assert.equal(admittingPruneBody.removed, 0)
+assert.ok(admittingPruneBody.kept.includes(subKeepId), 'the route returns the kept list')
+
 await rm(root, { recursive: true, force: true })
-console.log('feature smoke test passed: folder trash, sorted recycle bin, restore folder, C-drive usage plan, safe cache cleanup, DSH status + explicit reconcile')
+console.log('feature smoke test passed: folder trash, sorted recycle bin, restore folder, C-drive usage plan, safe cache cleanup, DSH status + explicit reconcile, subagent folder prune')

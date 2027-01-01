@@ -246,6 +246,9 @@ function createVault(ctx, config) {
 
   function workspaceInfo(entry) {
     if (!settings.sessionFolders || !entry) return null
+    // A subagent writes into its parent's workspace; it never owns a folder of
+    // its own, so it must not report a workspace either.
+    if (entry.origin === 'subagent') return null
     const folder = folderOf(entry)
     return {
       folder,
@@ -1038,7 +1041,9 @@ function createVault(ctx, config) {
     save()
     // Indexing a session creates its workspace even before any agent runs in it,
     // so the id in the panel always resolves to a real folder on disk.
-    if (settings.sessionFolders) {
+    // Subagents share their parent's workspace and are never adopted into their
+    // own folder, so indexing one must not create an empty shell for it.
+    if (settings.sessionFolders && index.sessions[record.id].origin !== 'subagent') {
       try {
         await ensureSessionFolder(index.sessions[record.id])
       } catch (error) {
@@ -1109,12 +1114,73 @@ function createVault(ctx, config) {
           ctx.logger?.warn?.(`[artifact-vault] reconcile failed: ${error?.message ?? error}`)
         }
       }
+      // Old versions created an empty workspace shell for every subagent they
+      // indexed. Sweep those shells away so a scan after an upgrade cleans up.
+      try {
+        await pruneSubagentFolders()
+      } catch (error) {
+        ctx.logger?.warn?.(`[artifact-vault] subagent prune failed: ${error?.message ?? error}`)
+      }
       await flushSave()
       return { scanned, remaining: Math.max(0, todo.length - scanned), pending: todo.length, total: records.length }
     })().finally(() => {
       scanning = null
     })
     return scanning
+  }
+
+  /**
+   * Remove the empty workspace shells older versions created for subagent
+   * sessions. A shell holds nothing but an empty `tools/` + `artifacts/` pair
+   * (or is itself empty); a subagent folder that still carries any file is
+   * kept and reported. Returns the count removed and the ids kept.
+   */
+  async function pruneSubagentFolders() {
+    await load()
+    let removed = 0
+    const kept = []
+    for (const [id, entry] of Object.entries(index.sessions)) {
+      if (entry?.origin !== 'subagent') continue
+      const folder = safeString(entry.folder)
+      if (!folder || !existsSync(folder)) continue
+      let shell = false
+      try {
+        const children = await readdir(folder, { withFileTypes: true })
+        if (children.length === 0) {
+          shell = true
+        } else {
+          const compartments = new Set([toolsDirName(), artifactsDirName()])
+          if (children.every((child) => child.isDirectory() && compartments.has(child.name))) {
+            let empty = true
+            for (const child of children) {
+              const inside = await readdir(path.join(folder, child.name))
+              if (inside.length > 0) {
+                empty = false
+                break
+              }
+            }
+            shell = empty
+          }
+        }
+      } catch {
+        shell = false
+      }
+      if (!shell) {
+        kept.push(id)
+        continue
+      }
+      try {
+        await rm(folder, { recursive: true, force: true })
+        entry.folder = null
+        entry.shortId = null
+        removed += 1
+      } catch (error) {
+        ctx.logger?.warn?.(`[artifact-vault] subagent folder prune failed for ${id}: ${error?.message ?? error}`)
+        kept.push(id)
+      }
+    }
+    await flushSave()
+    return { removed, kept }
   }
 
   /** Refresh cached size/mtime for the given paths, at most once every 5 minutes. */
@@ -2383,7 +2449,7 @@ function createVault(ctx, config) {
     isIgnoredPath, settings, dataDir, indexFile, trashDir, statOf,
     listTrash, purgeStale, dirSize, cDriveUsage, cDriveClean,
     // per-session workspaces
-    adoptAgent, adopt, cleanup, cleanupAll, reconcileDeleted, deleteSession, deleteSessions, workspaceInfo, ensureSessionFolder,
+    adoptAgent, adopt, cleanup, cleanupAll, reconcileDeleted, deleteSession, deleteSessions, workspaceInfo, ensureSessionFolder, pruneSubagentFolders,
     folderOf, workspaceRule: WORKSPACE_RULE,
   })
   return service
@@ -2853,6 +2919,18 @@ function makeRoutes(ctx, service) {
           const body = await readBody(req)
           const ids = asList(body.ids).filter((id) => typeof id === 'string')
           writeJson(res, 200, await service.reconcileDeleted({ ids }))
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: `${ROUTE_BASE}/prune-subagent-folders`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          writeJson(res, 200, await service.pruneSubagentFolders())
         } catch (error) {
           fail(res, error)
         }

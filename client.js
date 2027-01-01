@@ -104,6 +104,8 @@ window.__ModuleLoader__.load({
         'cdrive.reclaimable': '可安全释放',
         'cdrive.plan': '清理计划',
         'cdrive.scan': '重新分析',
+        'cdrive.start': '开始分析',
+        'cdrive.scanning': '分析中…',
         'cdrive.clean': '清理所选',
         'cdrive.selected': '已选 {n} 项 · 可释放 {size}',
         'cdrive.confirm': '按所选计划清理？清理后不可撤销，请确认未包含仍在使用的数据。',
@@ -204,7 +206,6 @@ window.__ModuleLoader__.load({
         'label.placeholder': '给这个版本起个名字，例如「客户版」',
         'session.unnamed': '（未命名会话）',
         'file.unknownSize': '大小未知',
-        'footer.dataDir': '索引位置',
       },
       en: {
         'entry.label': 'Artifact Vault',
@@ -291,6 +292,8 @@ window.__ModuleLoader__.load({
         'cdrive.reclaimable': 'Safe to reclaim',
         'cdrive.plan': 'Cleanup plan',
         'cdrive.scan': 'Re-analyze',
+        'cdrive.start': 'Analyze',
+        'cdrive.scanning': 'Analyzing…',
         'cdrive.clean': 'Clean selected',
         'cdrive.selected': '{n} selected · {size} reclaimable',
         'cdrive.confirm': 'Clean the selected plan? This cannot be undone; make sure no in-use data is included.',
@@ -392,7 +395,6 @@ window.__ModuleLoader__.load({
         'label.placeholder': 'Name this version, e.g. "client edition"',
         'session.unnamed': '(untitled session)',
         'file.unknownSize': 'unknown size',
-        'footer.dataDir': 'Index location',
       },
     }
 
@@ -1570,7 +1572,7 @@ window.__ModuleLoader__.load({
     function CDriveView({ onToast, onChanged }) {
       const tt = useLocaleText()
       const [data, setData] = useState(null)
-      const [loading, setLoading] = useState(true)
+      const [loading, setLoading] = useState(false)
       const [error, setError] = useState(null)
       const [selected, setSelected] = useState([])
       const [busy, setBusy] = useState(false)
@@ -1588,10 +1590,6 @@ window.__ModuleLoader__.load({
           setLoading(false)
         }
       }, [])
-
-      useEffect(() => {
-        void load()
-      }, [load])
 
       const totalHome = data?.totals?.homeBytes ?? 0
       const categoryMax = (data?.categories ?? []).reduce((peak, cat) => Math.max(peak, cat.bytes ?? 0), 1)
@@ -1617,14 +1615,24 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'av-card av-pad' }, h('p', { className: 'av-hint', style: { margin: 0 } }, tt('cdrive.notC')))
       }
 
+      if (!data) {
+        return h('div', { className: 'av-card av-pad' },
+          h('div', { className: 'av-section-head' },
+            h('div', null,
+              h('h3', { className: 'av-section-title' }, tt('cdrive.title')),
+              h('p', { className: 'av-hint', style: { margin: '2px 0 0' } }, tt('cdrive.hint'))),
+            h(Btn, { onClick: load, disabled: loading }, loading ? tt('cdrive.scanning') : tt('cdrive.start'))),
+          error ? h('div', { className: 'av-err' }, h('span', null, error), h(Btn, { variant: 'ghost', onClick: load }, tt('retry'))) : null,
+          loading ? h(Skel, null) : null)
+      }
+
       return h('div', { className: 'av-storage-cdrive' },
         h('div', { className: 'av-section-head' },
           h('div', null,
             h('h3', { className: 'av-section-title' }, tt('cdrive.title')),
             h('p', { className: 'av-hint', style: { margin: '2px 0 0' } }, tt('cdrive.hint'))),
-          h(Btn, { onClick: load, disabled: loading }, tt('cdrive.scan'))),
+          h(Btn, { onClick: load, disabled: loading }, loading ? tt('cdrive.scanning') : tt('cdrive.scan'))),
         error ? h('div', { className: 'av-err' }, h('span', null, error), h(Btn, { variant: 'ghost', onClick: load }, tt('retry'))) : null,
-        loading && !data ? h(Skel, null) : null,
         data ? h('div', null,
           h('div', { className: 'av-stat-strip' },
             h(Stat, { label: tt('cdrive.home'), value: shortPath(data.home, 34) }),
@@ -2335,12 +2343,7 @@ window.__ModuleLoader__.load({
           tab === 'storage' ? h(StorageView, { overview, onToast: toast, onChanged: () => loadOverview(false) }) : null,
           tab === 'duplicates' ? h(DuplicatesView, { onToast: toast }) : null,
 
-          notice ? h('div', { className: 'av-toast' }, notice) : null,
-
-          overview
-            ? h('div', { className: 'av-hint', style: { marginTop: 16, marginBottom: 0 } },
-              `${tt('footer.dataDir')}: ${overview.roots?.length ? overview.roots.join(' · ') : '—'}`)
-            : null))
+          notice ? h('div', { className: 'av-toast' }, notice) : null))
     }
 
     // ------------------------------------------------------------------ apply
