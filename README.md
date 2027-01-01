@@ -8,6 +8,12 @@ Workspace files accumulate in one flat directory as sessions pile up, and nothin
 
 **Settings (gear icon, bottom left) → Artifact Vault** in the settings navigation. The page has four tabs: Sessions / Untracked / Storage / Duplicates.
 
+| Sessions | Storage |
+| --- | --- |
+| ![Sessions tab](assets/screenshot-1.png) | ![Storage tab](assets/screenshot-2.png) |
+
+Session titles, ids and paths in the screenshots are blurred.
+
 ## How attribution works
 
 The plugin reads the `tool/call` events in every session log and extracts the file paths each call wrote — `write`, `edit`, `apply_patch`, and files declared through `present`. Consequences:
