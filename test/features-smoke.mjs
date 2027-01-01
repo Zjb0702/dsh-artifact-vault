@@ -737,5 +737,151 @@ assert.equal(existsSync(unregisteredTool), true, 'a physically present but unreg
 const blindDry = await cleanVault.cleanup({ sessionId: cleanId, area: 'tools', dry: true })
 assert.equal(blindDry.count, 0, 'a dry-run after cleanup reports nothing left in the index to move')
 
+// --- DSH existence status: deleted sessions stay visible until asked -------
+// A is still in DSH (corpus) but not running; B was deleted in DSH (gone from
+// the corpus and not persisted). This segment builds its own ctx + records.
+const stateCtxFor = (list, headers) => ({
+  logger: { warn() {} },
+  get(key) {
+    if (key === 'sessionQuery') return {
+      listSessions: async () => list,
+      readSession: async (id) => (headers[id]
+        ? { session: headers[id], inheritedEventCount: 0, events: [{ type: 'turn/start', data: { turn: 1 }, time: T0 }] }
+        : undefined),
+      readTitle: async () => undefined,
+    }
+    if (key === 'sessionPersistence') return { list: async () => [], stat: async () => undefined }
+    if (key === 'sessions') return { list: () => [], get: () => undefined }
+    if (key === 'tools') return null
+    return undefined
+  },
+})
+const stateWork = path.join(root, 'state-work')
+const stateHome = path.join(root, 'state-home')
+await mkdir(stateWork, { recursive: true })
+await mkdir(stateHome, { recursive: true })
+const stateA = 'session-state-a'
+const stateB = 'session-state-b'
+const stateHeaders = {
+  [stateA]: { version: 1, id: stateA, createdAt: T0, cwd: stateWork, isSeeded: false },
+  [stateB]: { version: 1, id: stateB, createdAt: T0 + 1, cwd: stateWork, isSeeded: false },
+}
+const records7 = [
+  { header: stateHeaders[stateA], live: false, persisted: true },
+  { header: stateHeaders[stateB], live: false, persisted: true },
+]
+const stateVault = createVault(stateCtxFor(records7, stateHeaders), { dshHome: stateHome, roots: [stateWork], autoScan: false })
+await stateVault.load()
+await stateVault.scanNow({ force: true, max: 5 })
+const folderA = (await stateVault.sessionDetail(stateA))?.session?.folder
+const folderB = (await stateVault.sessionDetail(stateB))?.session?.folder
+assert.ok(folderA && folderB, 'both state sessions have a workspace folder')
+const stateFileB = path.join(folderB, 'artifacts', 'kept.txt')
+await writeFile(stateFileB, 'still here')
+await stateVault.declare({ sessionId: stateB, path: stateFileB })
+
+// B disappears from DSH: gone from the corpus and not persisted.
+records7.splice(records7.findIndex((record) => record.header.id === stateB), 1)
+
+// (a) overview distinguishes existing vs deleted per row and in totals.
+const stateOverview = await stateVault.overview()
+const rowA = stateOverview.sessions.find((row) => row.id === stateA)
+const rowB = stateOverview.sessions.find((row) => row.id === stateB)
+assert.ok(rowA && rowB, 'a deleted session stays listed while its files remain')
+assert.equal(rowA.dsh, 'existing', 'a session still known to DSH but not running is existing')
+assert.equal(rowB.dsh, 'deleted', 'a session gone from corpus and persistence is deleted')
+assert.equal(stateOverview.totals.deletedSessions, 1, 'totals counts the deleted root session')
+assert.equal(stateOverview.totals.deletedBytes, rowB.bytes, 'totals sums the deleted session bytes')
+assert.equal((await stateVault.sessionDetail(stateB)).session.dsh, 'deleted', 'sessionDetail carries the same dsh status')
+
+// (b) scanNow no longer auto-recycles a deleted session by default.
+await stateVault.scanNow({ force: true, max: 5 })
+assert.equal(existsSync(folderB), true, 'a scan keeps the deleted session folder on disk by default')
+assert.equal(existsSync(stateFileB), true, 'its artifacts stay put too')
+assert.equal((await stateVault.overview()).sessions.some((row) => row.id === stateB), true, 'the deleted session stays visible after a scan')
+
+// (c) explicit reconcile moves the folder to the recycle bin and drops the index entry.
+const stateReconcile = await stateVault.reconcileDeleted()
+assert.equal(stateReconcile.removed.length, 1, 'reconcileDeleted removes only the deleted session')
+assert.equal(stateReconcile.removed[0].id, stateB)
+assert.equal(existsSync(folderB), false, 'the deleted session folder leaves the project directory')
+assert.equal(existsSync(folderA), true, 'the existing session folder is untouched')
+const stateTrash = (await stateVault.listTrash({})).items.find((item) => item.reason === 'session-deleted')
+assert.ok(stateTrash, 'the deleted session folder waits in the recycle bin')
+assert.equal(stateTrash.sessionId, stateB)
+assert.equal((await stateVault.overview()).sessions.some((row) => row.id === stateB), false, 'the deleted session leaves the index')
+
+// (d) reconcileDeletedOnScan:true restores the automatic cleanup.
+const autoWork = path.join(root, 'auto-work')
+const autoHome = path.join(root, 'auto-home')
+await mkdir(autoWork, { recursive: true })
+await mkdir(autoHome, { recursive: true })
+const autoA = 'session-auto-a'
+const autoB = 'session-auto-b'
+const autoHeaders = {
+  [autoA]: { version: 1, id: autoA, createdAt: T0, cwd: autoWork, isSeeded: false },
+  [autoB]: { version: 1, id: autoB, createdAt: T0 + 1, cwd: autoWork, isSeeded: false },
+}
+const records8 = [
+  { header: autoHeaders[autoA], live: false, persisted: true },
+  { header: autoHeaders[autoB], live: false, persisted: true },
+]
+const autoVault = createVault(stateCtxFor(records8, autoHeaders), {
+  dshHome: autoHome, roots: [autoWork], autoScan: false, reconcileDeletedOnScan: true,
+})
+await autoVault.load()
+await autoVault.scanNow({ force: true, max: 5 })
+const autoFolderB = (await autoVault.sessionDetail(autoB))?.session?.folder
+assert.ok(autoFolderB, 'the auto-recycle session has a workspace folder')
+records8.splice(records8.findIndex((record) => record.header.id === autoB), 1)
+await autoVault.scanNow({ force: true, max: 5 })
+assert.equal(existsSync(autoFolderB), false, 'reconcileDeletedOnScan:true recycles the deleted folder during a scan')
+assert.equal((await autoVault.overview()).sessions.some((row) => row.id === autoB), false, 'and removes it from the index')
+assert.equal((await autoVault.overview()).sessions.some((row) => row.id === autoA), true, 'the existing session stays in the panel')
+
+// (e) POST /session-reconcile-many only handles the requested deleted ids.
+const manyWork = path.join(root, 'many-work')
+const manyHome = path.join(root, 'many-home')
+await mkdir(manyWork, { recursive: true })
+await mkdir(manyHome, { recursive: true })
+const manyIds = ['session-many-1', 'session-many-2', 'session-many-keep']
+const manyHeaders = Object.fromEntries(manyIds.map((id, index) => [id, {
+  version: 1, id, createdAt: T0 + index, cwd: manyWork, isSeeded: false,
+}]))
+const records9 = manyIds.map((id) => ({ header: manyHeaders[id], live: false, persisted: true }))
+const manyVault = createVault(stateCtxFor(records9, manyHeaders), { dshHome: manyHome, roots: [manyWork], autoScan: false })
+await manyVault.load()
+await manyVault.scanNow({ force: true, max: 5 })
+const manyFolders = {}
+for (const id of manyIds) manyFolders[id] = (await manyVault.sessionDetail(id))?.session?.folder
+assert.ok(manyFolders[manyIds[0]] && manyFolders[manyIds[1]] && manyFolders[manyIds[2]], 'all many sessions have workspace folders')
+records9.splice(0, 2)
+const reconcileManyRoute = makeRoutes({ connection: { requestRejection: () => undefined } }, manyVault)
+  .find((route) => route.path === `${ROUTE_BASE}/session-reconcile-many`)
+assert.ok(reconcileManyRoute, 'a /session-reconcile-many route must be registered')
+const callReconcileMany = async (body) => {
+  const res = fakeRes()
+  await reconcileManyRoute.handler({
+    method: 'POST',
+    url: `${ROUTE_BASE}/session-reconcile-many`,
+    socket: { remoteAddress: '127.0.0.1' },
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) },
+  }, res)
+  return res
+}
+const manyRes = await callReconcileMany({ ids: [manyIds[0], manyIds[2], 'session-not-indexed'] })
+assert.equal(manyRes.status, 200, 'session-reconcile-many answers HTTP 200')
+const manyBody = JSON.parse(manyRes.body)
+assert.deepEqual(manyBody.removed.map((item) => item.id), [manyIds[0]], 'only the requested deleted id is removed')
+assert.equal(manyBody.removed[0].folder, manyFolders[manyIds[0]])
+assert.deepEqual(manyBody.skipped, [manyIds[2], 'session-not-indexed'], 'ids that are not deleted (or not indexed) are skipped')
+assert.equal(existsSync(manyFolders[manyIds[0]]), false, 'the requested deleted folder is recycled')
+assert.equal(existsSync(manyFolders[manyIds[1]]), true, 'an unrequested deleted session keeps its folder')
+assert.equal(existsSync(manyFolders[manyIds[2]]), true, 'an existing session keeps its folder')
+const manyAll = await callReconcileMany({})
+assert.equal(manyAll.status, 200)
+assert.deepEqual(JSON.parse(manyAll.body).removed.map((item) => item.id), [manyIds[1]], 'an empty id list reconciles every deleted session')
+assert.equal(existsSync(manyFolders[manyIds[1]]), false, 'the remaining deleted folder is recycled')
+
 await rm(root, { recursive: true, force: true })
-console.log('feature smoke test passed: folder trash, sorted recycle bin, restore folder, C-drive usage plan, safe cache cleanup')
+console.log('feature smoke test passed: folder trash, sorted recycle bin, restore folder, C-drive usage plan, safe cache cleanup, DSH status + explicit reconcile')

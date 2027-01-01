@@ -70,6 +70,9 @@ window.__ModuleLoader__.load({
         'area.artifacts': '产物',
         'area.loose': '散落文件',
         'area.outside': '工作区外',
+        'dsh.all': '全部',
+        'dsh.existing': '会话还在',
+        'dsh.deleted': '会话已删除',
         'meta.id': '会话 ID',
         'meta.folder': '工作区文件夹',
         'meta.toolsBytes': '工具占用',
@@ -112,6 +115,7 @@ window.__ModuleLoader__.load({
         'cdrive.nothing': '当前没有可安全清理的项目。',
         'badge.wantFolder': '待启用',
         'stat.sessions': '会话',
+        'stat.deleted': '已删会话',
         'stat.artifacts': '产物',
         'stat.bytes': '占用空间',
         'stat.missing': '文件缺失',
@@ -143,6 +147,7 @@ window.__ModuleLoader__.load({
         'badge.missing': '已缺失',
         'badge.modified': '后续修改',
         'badge.live': '进行中',
+        'badge.deleted': '会话已删除',
         'badge.error': '读取失败',
         'meta.artifacts': '产物',
         'meta.subagents': '子代理',
@@ -155,6 +160,7 @@ window.__ModuleLoader__.load({
         'meta.hashed': '已校验 {n} 个文件',
         'meta.sessions': '{n} 个会话',
         'detail.groups': '产物',
+        'detail.deletedHint': 'DSH 中的会话已删除，但工作目录与产物仍保留。可下载、打开所在位置，或把整个文件夹移入回收站。',
         'detail.search': '搜索产物文件名…',
         'detail.selectAll': '全选',
         'untracked.hint': '这些文件不来自任何已记录的会话写入（可能是手动创建，或更早的历史文件）。按文件夹分组，可整夹删除或勾选批量删除。',
@@ -171,6 +177,10 @@ window.__ModuleLoader__.load({
         'confirm.trashSelected': '把所选的 {n} 个文件移入回收站？',
         'confirm.trashFolder': '把文件夹「{name}」整体移入回收站？含 {n} 个文件、{size}，可整体还原。',
         'action.deleteSession': '删除会话',
+        'action.reconcileFolder': '回收文件夹',
+        'action.reconcileDeleted': '回收已删会话的文件夹',
+        'confirm.reconcileDeleted': '把 {n} 个已删除会话的工作区文件夹移入回收站？可整体还原。',
+        'action.reconcileDone': '已回收 {n} 个文件夹',
         'action.sessionDeleted': '已删除会话，文件夹已移入回收站',
         'confirm.deleteSession': '删除会话「{name}」？其工作区文件夹（含 {n} 个文件、{size}）将整体移入回收站，可在回收站还原；DSH 的会话记录不受影响。',
         'action.selectSession': '选择会话',
@@ -248,6 +258,9 @@ window.__ModuleLoader__.load({
         'area.artifacts': 'Artifacts',
         'area.loose': 'Loose files',
         'area.outside': 'Outside workspace',
+        'dsh.all': 'All',
+        'dsh.existing': 'Session exists',
+        'dsh.deleted': 'Session deleted',
         'meta.id': 'session id',
         'meta.folder': 'workspace folder',
         'meta.toolsBytes': 'tools',
@@ -289,6 +302,7 @@ window.__ModuleLoader__.load({
         'cdrive.nothing': 'No items are safe to clean right now.',
         'badge.wantFolder': 'pending',
         'stat.sessions': 'Sessions',
+        'stat.deleted': 'Deleted sessions',
         'stat.artifacts': 'Artifacts',
         'stat.bytes': 'On disk',
         'stat.missing': 'Missing',
@@ -320,6 +334,7 @@ window.__ModuleLoader__.load({
         'badge.missing': 'missing',
         'badge.modified': 'edited later',
         'badge.live': 'live',
+        'badge.deleted': 'session deleted',
         'badge.error': 'read failed',
         'meta.artifacts': 'artifacts',
         'meta.subagents': 'subagents',
@@ -332,6 +347,7 @@ window.__ModuleLoader__.load({
         'meta.hashed': 'hashed {n} files',
         'meta.sessions': '{n} sessions',
         'detail.groups': 'Artifacts',
+        'detail.deletedHint': 'This session was deleted in DSH; its workspace and artifacts are still on disk. Download them, show the folder, or move the whole folder to the recycle bin.',
         'detail.search': 'Search artifact files…',
         'detail.selectAll': 'Select all',
         'untracked.hint': 'These files never appear in a recorded session write — created by hand, or from an older history. Grouped by folder: delete a whole folder or tick rows to batch-delete.',
@@ -348,6 +364,10 @@ window.__ModuleLoader__.load({
         'confirm.trashSelected': 'Move the {n} selected files to the recycle bin?',
         'confirm.trashFolder': 'Move the whole folder "{name}" to the recycle bin? It holds {n} files ({size}) and can be restored as one unit.',
         'action.deleteSession': 'Delete session',
+        'action.reconcileFolder': 'Recycle folder',
+        'action.reconcileDeleted': 'Recycle folders of deleted sessions',
+        'confirm.reconcileDeleted': 'Move the workspace folders of {n} deleted sessions to the recycle bin? They can be restored as one unit.',
+        'action.reconcileDone': 'Recycled {n} folders',
         'action.sessionDeleted': 'Session removed; its folder moved to the recycle bin',
         'confirm.deleteSession': 'Delete session "{name}"? Its workspace folder ({n} files, {size}) moves to the recycle bin as one unit and can be restored there; the DSH session itself is untouched.',
         'action.selectSession': 'Select sessions',
@@ -735,6 +755,22 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'av-empty' }, children)
     }
 
+    /** Three-way filter on whether a session still exists in DSH. */
+    function DshFilter({ value, onChange }) {
+      const tt = useLocaleText()
+      const options = [
+        { key: 'all', labelKey: 'dsh.all' },
+        { key: 'existing', labelKey: 'dsh.existing' },
+        { key: 'deleted', labelKey: 'dsh.deleted' },
+      ]
+      return h('div', { className: 'av-segment' }, options.map((option) => h('button', {
+        key: option.key,
+        type: 'button',
+        className: `av-seg${value === option.key ? ' on' : ''}`,
+        onClick: () => onChange(option.key),
+      }, tt(option.labelKey))))
+    }
+
     /** A compact, consistent sort control used by every list. */
     function SortBar({ value, order, options, onChange, onToggleOrder, label = 'sort.label' }) {
       const tt = useLocaleText()
@@ -794,8 +830,10 @@ window.__ModuleLoader__.load({
     function SessionRow({ row, onOpen, onDelete, selected = false, onToggle, area = 'all', busy = false }) {
       const tt = useLocaleText()
       const title = row.title || tt('session.unnamed')
+      const deleteKey = row.dsh === 'deleted' ? 'action.reconcileFolder' : 'action.deleteSession'
       const pills = []
       if (row.live) pills.push(h(Pill, { key: 'live', kind: 'live' }, tt('badge.live')))
+      if (row.dsh === 'deleted') pills.push(h(Pill, { key: 'deleted', kind: 'missing' }, tt('badge.deleted')))
       if (row.error) pills.push(h(Pill, { key: 'error', kind: 'error' }, tt('badge.error')))
       if (row.declared > 0) pills.push(h(Pill, { key: 'declared', kind: 'declared' }, `${tt('badge.declared')} ${row.declared}`))
       if (row.missing > 0) pills.push(h(Pill, { key: 'missing', kind: 'missing' }, `${tt('badge.missing')} ${row.missing}`))
@@ -842,12 +880,12 @@ window.__ModuleLoader__.load({
               className: 'av-btn ghost danger',
               style: { marginLeft: 10 },
               disabled: busy || row.live,
-              title: row.live ? tt('error.sessionLive') : tt('action.deleteSession'),
+              title: row.live ? tt('error.sessionLive') : tt(deleteKey),
               onClick: (event) => {
                 event.stopPropagation()
                 onDelete(row)
               },
-            }, tt('action.deleteSession'))
+            }, tt(deleteKey))
             : null),
         h('div', { className: 'arrow' }, '›'))
     }
@@ -1123,15 +1161,24 @@ window.__ModuleLoader__.load({
       // bin as one unit, the DSH session itself is untouched.
       const deleteSession = useCallback(async () => {
         if (!header) return
-        if (!window.confirm(tt('confirm.deleteSession', {
-          name: header.title || tt('session.unnamed'),
-          n: data?.totals?.versions ?? 0,
-          size: fmtBytes(data?.totals?.bytes ?? 0),
-        }))) return
+        const reconcile = header.dsh === 'deleted'
+        const confirmed = reconcile
+          ? window.confirm(tt('confirm.reconcileDeleted', { n: 1 }))
+          : window.confirm(tt('confirm.deleteSession', {
+            name: header.title || tt('session.unnamed'),
+            n: data?.totals?.versions ?? 0,
+            size: fmtBytes(data?.totals?.bytes ?? 0),
+          }))
+        if (!confirmed) return
         setBusy(true)
         try {
-          await request('session-delete', { method: 'POST', body: { id: sessionId } })
-          onToast(tt('action.sessionDeleted'))
+          if (reconcile) {
+            await request('session-reconcile-many', { method: 'POST', body: { ids: [sessionId] } })
+            onToast(tt('action.reconcileDone', { n: 1 }))
+          } else {
+            await request('session-delete', { method: 'POST', body: { id: sessionId } })
+            onToast(tt('action.sessionDeleted'))
+          }
           onChanged()
           onBack()
         } catch (caught) {
@@ -1158,8 +1205,10 @@ window.__ModuleLoader__.load({
               variant: 'ghost danger',
               onClick: deleteSession,
               disabled: busy || header?.live,
-              title: header?.live ? tt('error.sessionLive') : tt('action.deleteSession'),
-            }, tt('action.deleteSession')))),
+              title: header?.live
+                ? tt('error.sessionLive')
+                : tt(header?.dsh === 'deleted' ? 'action.reconcileFolder' : 'action.deleteSession'),
+            }, tt(header?.dsh === 'deleted' ? 'action.reconcileFolder' : 'action.deleteSession')))),
         header && workspace
           ? h('div', { className: 'av-folder' },
             h('div', { className: 'av-kv' },
@@ -1202,6 +1251,7 @@ window.__ModuleLoader__.load({
           h('span', null, `${tt('error.prefix')}: ${error}`),
           h(Btn, { variant: 'ghost', onClick: () => load(true) }, tt('retry'))) : null,
         header?.error ? h('div', { className: 'av-err' }, `${tt('badge.error')}: ${header.error}`) : null,
+        header && header.dsh === 'deleted' ? h('div', { className: 'av-err' }, tt('detail.deletedHint')) : null,
         loading && !data ? h(Skel, null) : null,
         data && (data.totals?.versions ?? 0) === 0
           ? h(Empty, null, tt('empty.detail'))
@@ -1906,6 +1956,7 @@ window.__ModuleLoader__.load({
       const [sort, setSort] = useState('recent')
       const [sortOrder, setSortOrder] = useState('desc')
       const [areaFilter, setAreaFilter] = useState('all')
+      const [dshFilter, setDshFilter] = useState('all')
       const [selected, setSelected] = useState(() => new Set())
       const [batchBusy, setBatchBusy] = useState(false)
       const [notice, setNotice] = useState(null)
@@ -1946,15 +1997,24 @@ window.__ModuleLoader__.load({
 
       // Remove a session from the panel straight from the list row.
       const deleteSession = useCallback(async (row) => {
-        if (!window.confirm(tt('confirm.deleteSession', {
-          name: row.title || tt('session.unnamed'),
-          n: row.artifacts ?? 0,
-          size: fmtBytes(row.bytes ?? 0),
-        }))) return
+        const reconcile = row.dsh === 'deleted'
+        const confirmed = reconcile
+          ? window.confirm(tt('confirm.reconcileDeleted', { n: 1 }))
+          : window.confirm(tt('confirm.deleteSession', {
+            name: row.title || tt('session.unnamed'),
+            n: row.artifacts ?? 0,
+            size: fmtBytes(row.bytes ?? 0),
+          }))
+        if (!confirmed) return
         setBatchBusy(true)
         try {
-          await request('session-delete', { method: 'POST', body: { id: row.id } })
-          toast(tt('action.sessionDeleted'))
+          if (reconcile) {
+            await request('session-reconcile-many', { method: 'POST', body: { ids: [row.id] } })
+            toast(tt('action.reconcileDone', { n: 1 }))
+          } else {
+            await request('session-delete', { method: 'POST', body: { id: row.id } })
+            toast(tt('action.sessionDeleted'))
+          }
           setSelected((previous) => {
             if (!previous.has(row.id)) return previous
             const next = new Set(previous)
@@ -2028,6 +2088,29 @@ window.__ModuleLoader__.load({
         }
       }, [selected, overview, detailId, loadOverview, toast, tt])
 
+      // Move the workspace folders of deleted sessions to the recycle bin as a
+      // batch: only ticked rows when a selection exists, otherwise every deleted one.
+      const reconcileDeleted = useCallback(async () => {
+        const ids = selected.size > 0 ? [...selected] : null
+        const deletedRows = (overview?.sessions ?? []).filter((row) => row.dsh === 'deleted').length
+        const n = ids ? ids.length : Number(overview?.totals?.deletedSessions ?? deletedRows)
+        if (!window.confirm(tt('confirm.reconcileDeleted', { n }))) return
+        setBatchBusy(true)
+        try {
+          const result = await request('session-reconcile-many', { method: 'POST', body: ids ? { ids } : {} })
+          const removed = Array.isArray(result?.removed) ? result.removed : []
+          toast(tt('action.reconcileDone', { n: removed.length }))
+          const removedIds = removed.map((entry) => entry?.id).filter(Boolean)
+          setSelected(new Set())
+          if (detailId && removedIds.includes(detailId)) setDetailId(null)
+          await loadOverview(false)
+        } catch (caught) {
+          toast(`${tt('error.prefix')}: ${caught.message}`)
+        } finally {
+          setBatchBusy(false)
+        }
+      }, [selected, overview, detailId, loadOverview, toast, tt])
+
       const runScan = useCallback(async () => {
         setScan({ done: 0, total: 0 })
         try {
@@ -2070,6 +2153,9 @@ window.__ModuleLoader__.load({
         const filtered = areaFilter === 'all'
           ? matched
           : matched.filter((row) => (row.areas?.[areaFilter]?.bytes ?? 0) > 0)
+        const byDsh = dshFilter === 'all'
+          ? filtered
+          : filtered.filter((row) => (dshFilter === 'deleted' ? row.dsh === 'deleted' : row.dsh !== 'deleted'))
         const dir = sortOrder === 'asc' ? 1 : -1
         const valueOf = (row) => {
           if (sort === 'areaBytes') return row.areas?.[areaFilter]?.bytes ?? 0
@@ -2079,13 +2165,13 @@ window.__ModuleLoader__.load({
           if (sort === 'name') return String(row.title ?? '')
           return row.lastActivity
         }
-        return filtered.sort((a, b) => {
+        return byDsh.sort((a, b) => {
           const av = valueOf(a)
           const bv = valueOf(b)
           if (typeof av === 'string') return av.localeCompare(bv) * dir
           return (av - bv) * dir
         })
-      }, [overview, query, sort, sortOrder, areaFilter])
+      }, [overview, query, sort, sortOrder, areaFilter, dshFilter])
 
       const visibleIds = sessions.map((row) => row.id)
       const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id))
@@ -2104,6 +2190,7 @@ window.__ModuleLoader__.load({
         : [{ key: 'areaBytes', labelKey: 'sort.bytes' }, { key: 'recent' }, { key: 'bytes' }, { key: 'mtime' }, { key: 'artifacts' }, { key: 'name' }]
 
       const totals = overview?.totals ?? {}
+      const canReconcile = dshFilter === 'deleted' || Number(totals.deletedSessions ?? 0) > 0
       const tabs = [
         { id: 'sessions', label: tt('tab.sessions'), count: totals.sessions },
         { id: 'untracked', label: tt('tab.untracked'), count: null },
@@ -2127,7 +2214,12 @@ window.__ModuleLoader__.load({
             h(Stat, { label: tt('stat.artifacts'), value: fmtCount(totals.artifacts) }),
             h(Stat, { label: tt('stat.bytes'), value: fmtBytes(totals.bytes) }),
             h(Stat, { label: tt('stat.missing'), value: fmtCount(totals.missing) }),
-            h(Stat, { label: tt('stat.trash'), value: fmtBytes(totals.trashBytes) })),
+            h(Stat, { label: tt('stat.trash'), value: fmtBytes(totals.trashBytes) }),
+            h(Stat, {
+              label: tt('stat.deleted'),
+              value: fmtCount(totals.deletedSessions),
+              hint: fmtBytes(totals.deletedBytes),
+            })),
 
           error ? h('div', { className: 'av-err' },
             h('span', null, `${tt('error.prefix')}: ${error}`),
@@ -2174,16 +2266,28 @@ window.__ModuleLoader__.load({
                       setSort('areaBytes')
                     }
                   },
-                }, tt(`area.${key}`))))))
+                }, tt(`area.${key}`))))),
+              h(DshFilter, { value: dshFilter, onChange: setDshFilter }))
             : null,
 
-          tab === 'sessions' && !detailId && selected.size > 0
+          tab === 'sessions' && !detailId && (selected.size > 0 || canReconcile)
             ? h('div', { className: 'av-bulkbar' },
-              h('span', null, tt('sessions.selected', { n: selected.size, size: fmtBytes(selectedBytes) })),
+              selected.size > 0
+                ? h('span', null, tt('sessions.selected', { n: selected.size, size: fmtBytes(selectedBytes) }))
+                : h('span', null, `${tt('stat.deleted')} ${fmtCount(totals.deletedSessions)}`),
               h('span', { style: { flex: 1 } }),
-              h(Btn, { variant: 'ghost', onClick: () => setSelected(new Set()) }, tt('action.clear')),
-              h(Btn, { variant: 'ghost', onClick: cleanToolsSelected, disabled: batchBusy }, tt('action.cleanToolsSelected')),
-              h(Btn, { variant: 'danger', onClick: deleteSelected, disabled: batchBusy }, tt('action.deleteSelected')))
+              selected.size > 0
+                ? h(Btn, { variant: 'ghost', onClick: () => setSelected(new Set()) }, tt('action.clear'))
+                : null,
+              selected.size > 0
+                ? h(Btn, { variant: 'ghost', onClick: cleanToolsSelected, disabled: batchBusy }, tt('action.cleanToolsSelected'))
+                : null,
+              selected.size > 0
+                ? h(Btn, { variant: 'danger', onClick: deleteSelected, disabled: batchBusy }, tt('action.deleteSelected'))
+                : null,
+              canReconcile
+                ? h(Btn, { variant: 'danger', onClick: reconcileDeleted, disabled: batchBusy }, tt('action.reconcileDeleted'))
+                : null)
             : null,
 
           loading && !overview ? h(Skel, null) : null,

@@ -196,4 +196,19 @@ assert.ok(/batchBusy/.test(source), 'PanelPage bulk actions must guard against d
 assert.ok(/previewCleanup\(\{ sessionIds: ids, area: 'tools' \}/.test(source), 'bulk tool-script cleanup must preview via previewCleanup')
 assert.ok(/confirm\.skippedLive/.test(source), 'bulk delete confirmation must mention running sessions that will be skipped')
 
-console.log('client smoke test passed: loader handshake, inject, settings seat, locale, styles, flat artifact list + batch delete')
+// --- session existence status (deleted in DSH) -----------------------------
+assert.ok(/row\.dsh === 'deleted'/.test(source), 'SessionRow must recognise rows whose DSH session is deleted')
+assert.ok(/badge\.deleted/.test(source), 'deleted-session rows must use the badge.deleted pill text')
+assert.ok(/detail\.deletedHint/.test(source), 'SessionDetail must render the detail.deletedHint banner')
+assert.ok(/stat\.deleted/.test(source), 'the stats bar must show the stat.deleted card')
+assert.ok(/totals\.deletedSessions/.test(source) && /totals\.deletedBytes/.test(source), 'the stats and reconcile guard must read the deleted-session totals')
+assert.ok(/function DshFilter\b/.test(source), 'the sessions toolbar must offer the DshFilter segment')
+assert.ok(/dsh\.all/.test(source) && /dsh\.existing/.test(source) && /dsh\.deleted/.test(source), 'DshFilter must use its three i18n keys')
+assert.ok(/session-reconcile-many/.test(source), 'recycling deleted-session folders must go through /session-reconcile-many')
+assert.ok(/action\.reconcileDeleted/.test(source) && /confirm\.reconcileDeleted/.test(source), 'batch reconcile must use its button and confirm keys')
+assert.ok(/action\.reconcileDone/.test(source) && /action\.reconcileFolder/.test(source), 'reconcile toast and per-row folder label keys must be used')
+for (const key of ['badge.deleted', 'detail.deletedHint', 'stat.deleted', 'dsh.all', 'dsh.existing', 'dsh.deleted', 'action.reconcileDeleted', 'confirm.reconcileDeleted', 'action.reconcileDone', 'action.reconcileFolder']) {
+  assert.ok(zhKeys.has(key) && enKeys.has(key), `i18n key ${key} must exist in both dictionaries`)
+}
+
+console.log('client smoke test passed: loader handshake, inject, settings seat, locale, styles, flat artifact list + batch delete, deleted-session status')

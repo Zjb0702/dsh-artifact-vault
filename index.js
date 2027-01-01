@@ -48,6 +48,12 @@ const DEFAULTS = {
   artifactsDirName: 'artifacts',
   sessionFolderRoot: '',
   autoAdoptSessions: true,
+  // Automatic cleanup of a session deleted in DSH moves its whole workspace
+  // folder to the recycle bin during a scan. Off by default so the panel can
+  // show the "deleted in DSH, files still here" state; POST /reconcile and
+  // POST /session-reconcile-many stay available for an explicit request.
+  // Set reconcileDeletedOnScan:true to restore the old automatic behaviour.
+  reconcileDeletedOnScan: false,
   // 0 means "this activation": only sessions created after the bundle mounts are
   // moved automatically; older ones wait for the panel's explicit opt-in.
   adoptSessionsCreatedAfter: 0,
@@ -469,29 +475,47 @@ function createVault(ctx, config) {
    * deleted in DSH; only then does its whole workspace folder go to the bin.
    * Memory (the session log) is never touched here — the panel only ever moves
    * files inside a session workspace.
+   *
+   * With no `ids`, every indexed session is considered (the scan-time
+   * reconcile and POST /reconcile). With a non-empty `ids`, only those ids are
+   * considered; an id that is not currently in the deleted state (not in the
+   * index, still in the corpus, or still persisted) is reported in `skipped`
+   * instead of being removed.
    */
-  async function reconcileDeleted() {
+  async function reconcileDeleted({ ids } = {}) {
     await load()
     // Only the complete logical corpus can prove a session is gone; the
     // in-memory fallback lists live sessions only and would look like a
     // mass deletion.
-    if (typeof ctx.get('sessionQuery', false)?.listSessions !== 'function') return { removed: [] }
+    if (typeof ctx.get('sessionQuery', false)?.listSessions !== 'function') return { removed: [], skipped: [] }
     const persistence = ctx.get('sessionPersistence', false)
-    if (typeof persistence?.stat !== 'function') return { removed: [] }
+    if (typeof persistence?.stat !== 'function') return { removed: [], skipped: [] }
     const records = await corpus()
     const known = new Set(records.map((record) => record.id))
+    const requested = [...new Set(asList(ids).filter((id) => typeof id === 'string' && id.trim() !== ''))]
+    const explicit = requested.length > 0
+    const targets = explicit ? requested : Object.keys(index.sessions)
     const removed = []
-    for (const [id, entry] of Object.entries(index.sessions)) {
-      if (known.has(id)) continue
-      if (entry.error) continue
-      if (typeof persistence?.stat === 'function') {
-        let stored = false
-        try {
-          stored = Boolean(await persistence.stat(id))
-        } catch {
-          stored = false
-        }
-        if (stored) continue
+    const skipped = []
+    for (const id of targets) {
+      const entry = index.sessions[id]
+      if (!entry || entry.error) {
+        if (explicit) skipped.push(id)
+        continue
+      }
+      if (known.has(id)) {
+        if (explicit) skipped.push(id)
+        continue
+      }
+      let stored = false
+      try {
+        stored = Boolean(await persistence.stat(id))
+      } catch {
+        stored = false
+      }
+      if (stored) {
+        if (explicit) skipped.push(id)
+        continue
       }
       if (entry.folder && existsSync(entry.folder)) {
         const trashId = randomUUID()
@@ -510,6 +534,7 @@ function createVault(ctx, config) {
           removed.push({ id, folder: entry.folder })
         } catch (error) {
           ctx.logger?.warn?.(`[artifact-vault] folder cleanup failed for ${id}: ${error?.message ?? error}`)
+          skipped.push(id)
           continue
         }
       }
@@ -517,7 +542,7 @@ function createVault(ctx, config) {
       delete index.sessions[id]
     }
     if (removed.length > 0) await flushSave()
-    return { removed }
+    return { removed, skipped }
   }
 
   /**
@@ -719,6 +744,52 @@ function createVault(ctx, config) {
       }
     }
     return []
+  }
+
+  /** True when corpus() can list every session, not just the live ones. */
+  function hasCompleteCorpus() {
+    if (typeof ctx.get('sessionQuery', false)?.listSessions === 'function') return true
+    const persistence = ctx.get('sessionPersistence', false)
+    return typeof persistence?.list === 'function'
+  }
+
+  /**
+   * DSH existence status for an indexed session:
+   * - 'live': the session is running in memory;
+   * - 'deleted': absent from the complete corpus and not persisted (with no
+   *   stat() at all, the corpus alone decides);
+   * - 'existing': still known to DSH, just not running.
+   * A subagent follows its parent's status when the parent is indexed instead
+   * of being stat'ed on its own. `known` is the corpus id set and `statCache`
+   * memoizes persistence.stat() across the rows of one overview.
+   */
+  async function dshStatusOf(id, known, statCache) {
+    let current = id
+    const seen = new Set()
+    for (let depth = 0; depth < 32; depth += 1) {
+      if (sessions()?.get?.(current)) return 'live'
+      const entry = index.sessions[current]
+      const parent = safeString(entry?.parentSession)
+      if (!parent || parent === current || seen.has(parent) || !index.sessions[parent]) break
+      seen.add(parent)
+      current = parent
+    }
+    if (!hasCompleteCorpus()) return 'existing'
+    if (known.has(current)) return 'existing'
+    const persistence = ctx.get('sessionPersistence', false)
+    if (typeof persistence?.stat !== 'function') return 'deleted'
+    let stored = false
+    if (statCache?.has?.(current)) {
+      stored = statCache.get(current)
+    } else {
+      try {
+        stored = Boolean(await persistence.stat(current))
+      } catch {
+        stored = false
+      }
+      statCache?.set?.(current, stored)
+    }
+    return stored ? 'existing' : 'deleted'
   }
 
   /** revision map id → {revision, eventCount, sizeBytes} without reading logs. */
@@ -1027,9 +1098,11 @@ function createVault(ctx, config) {
         scanned += 1
       }
       pruneFilesCache()
-      // Deleting a session in DSH is the one event that removes its whole
-      // workspace; nothing in the log announces it, so reconcile on every scan.
-      if (settings.sessionFolders && settings.reconcileDeleted !== false) {
+      // Deleting a session in DSH does not move its workspace automatically:
+      // the panel keeps showing it (dsh === 'deleted') until the user asks via
+      // /reconcile or /session-reconcile-many. Opt into the old automatic
+      // cleanup with reconcileDeletedOnScan: true.
+      if (settings.sessionFolders && settings.reconcileDeletedOnScan === true) {
         try {
           await reconcileDeleted()
         } catch (error) {
@@ -1197,6 +1270,9 @@ function createVault(ctx, config) {
 
   async function overview({ fresh = false } = {}) {
     await load()
+    const records = await corpus()
+    const known = new Set(records.map((record) => record.id))
+    const statCache = new Map()
     const roots = rootsForScan()
     const allPaths = new Set()
     const rows = []
@@ -1210,7 +1286,7 @@ function createVault(ctx, config) {
     if (fresh) await touchStats([...allPaths], { force: true })
     else void touchStats([...allPaths])
 
-    const sessionsOut = rows.map(({ id, entry, merged, members }) => {
+    const sessionsOut = (await Promise.all(rows.map(async ({ id, entry, merged, members }) => {
       const workspace = workspaceInfo(entry)
       const areas = {
         tools: { count: 0, bytes: 0 },
@@ -1231,6 +1307,7 @@ function createVault(ctx, config) {
         bucket.count += 1
         bucket.bytes += info.size
       }
+      const dsh = await dshStatusOf(id, known, statCache)
       return {
         id,
         shortId: workspace?.shortId ?? null,
@@ -1249,10 +1326,11 @@ function createVault(ctx, config) {
         subagents: Math.max(0, members.length - 1),
         logBytes: Number(entry.logBytes ?? 0),
         live: Boolean(sessions()?.get?.(id)),
+        dsh,
         scannedAt: Number(entry.scannedAt ?? 0),
         error: entry.error ?? null,
       }
-    }).sort((a, b) => b.lastActivity - a.lastActivity)
+    }))).sort((a, b) => b.lastActivity - a.lastActivity)
 
     const totals = sessionsOut.reduce((acc, row) => {
       acc.sessions += 1
@@ -1263,8 +1341,12 @@ function createVault(ctx, config) {
       acc.toolsBytes += row.areas.tools.bytes
       acc.artifactsBytes += row.areas.artifacts.bytes
       acc.looseBytes += row.areas.loose.bytes
+      if (row.dsh === 'deleted') {
+        acc.deletedSessions += 1
+        acc.deletedBytes += row.bytes
+      }
       return acc
-    }, { sessions: 0, artifacts: 0, bytes: 0, missing: 0, declared: 0, toolsBytes: 0, artifactsBytes: 0, looseBytes: 0 })
+    }, { sessions: 0, artifacts: 0, bytes: 0, missing: 0, declared: 0, toolsBytes: 0, artifactsBytes: 0, looseBytes: 0, deletedSessions: 0, deletedBytes: 0 })
     totals.trashBytes = index.trash.reduce((sum, item) => sum + Number(item.size ?? 0), 0)
     totals.trashCount = index.trash.length
 
@@ -1315,6 +1397,8 @@ function createVault(ctx, config) {
       }
     }
     const workspace = workspaceInfo(entry)
+    const known = new Set((await corpus()).map((record) => record.id))
+    const dsh = await dshStatusOf(id, known, new Map())
     const areas = {
       tools: { count: 0, bytes: 0 },
       artifacts: { count: 0, bytes: 0 },
@@ -1412,6 +1496,7 @@ function createVault(ctx, config) {
         logBytes: Number(entry.logBytes ?? 0),
         scannedAt: Number(entry.scannedAt ?? 0),
         live: Boolean(sessions()?.get?.(id)),
+        dsh,
         error: entry.error ?? null,
       },
       groups: list,
@@ -2754,6 +2839,20 @@ function makeRoutes(ctx, service) {
         if (!guard(req, res, 'POST')) return
         try {
           writeJson(res, 200, await service.reconcileDeleted())
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: `${ROUTE_BASE}/session-reconcile-many`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          const body = await readBody(req)
+          const ids = asList(body.ids).filter((id) => typeof id === 'string')
+          writeJson(res, 200, await service.reconcileDeleted({ ids }))
         } catch (error) {
           fail(res, error)
         }
