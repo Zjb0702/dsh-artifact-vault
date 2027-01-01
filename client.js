@@ -20,8 +20,6 @@ window.__ModuleLoader__.load({
     const DICT = {
       zh: {
         'entry.label': '产物管家',
-        'entry.tip': '产物管家：按会话归档的产物',
-        'peek.label': '查看本会话产物',
         'title': '产物管家',
         'subtitle': '按会话归档 · 版本排序 · 磁盘管理',
         'tab.sessions': '会话',
@@ -31,7 +29,6 @@ window.__ModuleLoader__.load({
         'action.scan': '扫描更新',
         'action.scanning': '扫描中 {done}/{total}',
         'action.refresh': '刷新尺寸',
-        'action.select': '查看',
         'action.back': '返回会话列表',
         'action.copy': '复制路径',
         'action.copied': '已复制路径',
@@ -47,6 +44,7 @@ window.__ModuleLoader__.load({
         'action.save': '保存',
         'action.cancel': '取消',
         'action.reveal': '刷新',
+        'action.refreshed': '已刷新文件尺寸',
         'action.copyFolder': '复制文件夹路径',
         'action.adopt': '启用会话工作区',
         'action.adopted': '已启用会话工作区',
@@ -74,19 +72,16 @@ window.__ModuleLoader__.load({
         'confirm.cleanLooseAll': '把全部会话工作区根目录下的散落文件移入回收站？',
         'trash.folder': '会话文件夹',
         'action.trashFolder': '删除文件夹',
-        'action.expand': '展开',
-        'action.collapse': '收起',
         'confirm.trash': '把 {name} 移入回收站？文件会从原位置移走。',
         'trash.missing': '暂存文件已丢失',
         'trash.empty2': '回收站是空的。被回收的文件与文件夹会显示在这里，可还原或彻底删除。',
         'trash.subtitle': '回收项按时间倒序排列；同盘暂存不占用 C 盘空间。',
         'cdrive.title': 'C 盘占用分析',
-        'cdrive.hint': 'DSH 装在 D 盘，但数据目录 ~/.dsh 在 C 盘。会话日志、插件缓存、投影缓存都会随使用增长。',
+        'cdrive.hint': 'DSH 的数据目录可能不在安装盘；会话日志、插件缓存、投影缓存会随使用增长。',
         'cdrive.home': '数据目录',
         'cdrive.category': '占用分类',
         'cdrive.reclaimable': '可安全释放',
         'cdrive.plan': '清理计划',
-        'cdrive.impact': '影响范围',
         'cdrive.scan': '重新分析',
         'cdrive.clean': '清理所选',
         'cdrive.selected': '已选 {n} 项 · 可释放 {size}',
@@ -96,14 +91,13 @@ window.__ModuleLoader__.load({
         'cdrive.cache': '可重新下载 / 可重建的缓存',
         'cdrive.note': '不会删除工作区产物、工具脚本或仍在使用的会话数据。',
         'cdrive.notC': '当前 DSH 数据目录不在 C 盘，无需清理 C 盘。',
-        'adopt.hint': '本会话尚未启用独立工作区；启用后新写入的文件会落到 sessions/<日期>-<ID>/ 下。',
+        'cdrive.nothing': '当前没有可安全清理的项目。',
         'badge.wantFolder': '待启用',
         'stat.sessions': '会话',
         'stat.artifacts': '产物',
         'stat.bytes': '占用空间',
         'stat.missing': '文件缺失',
         'stat.trash': '回收站',
-        'stat.wasted': '可回收重复',
         'search.sessions': '搜索会话标题、路径或 ID…',
         'sort.recent': '最近活动',
         'sort.bytes': '占用大小',
@@ -124,7 +118,6 @@ window.__ModuleLoader__.load({
         'empty.search': '没有匹配的产物文件。',
         'empty.untracked': '所有文件都已归属到某个会话。',
         'empty.duplicates': '没有发现内容完全相同的文件。',
-        'empty.trash': '回收站是空的。',
         'badge.declared': '已标注',
         'badge.manual': '手工',
         'badge.inferred': '推断',
@@ -132,14 +125,11 @@ window.__ModuleLoader__.load({
         'badge.modified': '后续修改',
         'badge.live': '进行中',
         'badge.error': '读取失败',
-        'meta.versions': '版本',
         'meta.artifacts': '产物',
-        'meta.size': '大小',
         'meta.subagents': '子代理',
         'meta.turns': '轮次',
         'meta.updated': '更新',
         'meta.cwd': '工作目录',
-        'meta.trashSize': '回收站占用',
         'meta.wasted': '浪费',
         'meta.files': '文件',
         'meta.groups': '组',
@@ -148,8 +138,6 @@ window.__ModuleLoader__.load({
         'detail.groups': '产物',
         'detail.search': '搜索产物文件名…',
         'detail.selectAll': '全选',
-        'detail.noVersion': '尚未编号',
-        'untracked.title': '未归类文件',
         'untracked.hint': '这些文件不来自任何已记录的会话写入（可能是手动创建，或更早的历史文件）。按文件夹分组，可整夹删除或勾选批量删除。',
         'untracked.files': '个文件',
         'untracked.search': '搜索文件夹名…',
@@ -168,8 +156,6 @@ window.__ModuleLoader__.load({
         'confirm.deleteSession': '删除会话「{name}」？其工作区文件夹（含 {n} 个文件、{size}）将整体移入回收站，可在回收站还原；DSH 的会话记录不受影响。',
         'error.sessionLive': '会话仍在 DSH 中运行，请先在 DSH 中删除该会话',
         'trash.title': '回收站',
-        'trash.hint': '产物回收只移动文件、不删除内容；还原时若原路径已存在会拒绝。',
-        'dup.title': '重复文件',
         'dup.hint': '按大小初筛后用 SHA-256 校验内容，完全一致的才算重复。',
         'dup.includeUntracked': '包含未归类文件',
         'loading': '加载中…',
@@ -177,20 +163,13 @@ window.__ModuleLoader__.load({
         'retry': '重试',
         'confirm.purge': '彻底删除这个文件？无法恢复。',
         'confirm.purgeAll': '彻底清空回收站？无法恢复。',
-        'note.scanning': '正在读取会话记录…',
         'label.placeholder': '给这个版本起个名字，例如「客户版」',
-        'count.of': '共 {n}',
         'session.unnamed': '（未命名会话）',
-        'session.root': '根会话',
-        'subagent.of': '子代理于 {name}',
-        'group.versions': '{n} 个版本',
         'file.unknownSize': '大小未知',
         'footer.dataDir': '索引位置',
       },
       en: {
         'entry.label': 'Artifact Vault',
-        'entry.tip': 'Artifact Vault: artifacts grouped by session',
-        'peek.label': 'View this session\'s artifacts',
         'title': 'Artifact Vault',
         'subtitle': 'Grouped by session · versioned · disk-aware',
         'tab.sessions': 'Sessions',
@@ -200,7 +179,6 @@ window.__ModuleLoader__.load({
         'action.scan': 'Scan now',
         'action.scanning': 'Scanning {done}/{total}',
         'action.refresh': 'Refresh sizes',
-        'action.select': 'Open',
         'action.back': 'Back to sessions',
         'action.copy': 'Copy path',
         'action.copied': 'Path copied',
@@ -216,6 +194,7 @@ window.__ModuleLoader__.load({
         'action.save': 'Save',
         'action.cancel': 'Cancel',
         'action.reveal': 'Refresh',
+        'action.refreshed': 'File sizes refreshed',
         'action.copyFolder': 'Copy folder path',
         'action.adopt': 'Enable session workspace',
         'action.adopted': 'Session workspace enabled',
@@ -243,18 +222,15 @@ window.__ModuleLoader__.load({
         'confirm.cleanLooseAll': 'Move every loose file at the session workspace root to the recycle bin?',
         'trash.folder': 'session folder',
         'action.trashFolder': 'Delete folder',
-        'action.expand': 'Expand',
-        'action.collapse': 'Collapse',
         'trash.missing': 'staged file missing',
         'trash.empty2': 'The recycle bin is empty. Recycled files and folders appear here, ready to restore or delete forever.',
         'trash.subtitle': 'Items are ordered by time; same-drive staging uses no C-drive space.',
         'cdrive.title': 'C-drive usage',
-        'cdrive.hint': 'DSH is installed on D:, but its home ~/.dsh lives on C:. Session logs, plugin caches and projection caches grow with use.',
+        'cdrive.hint': "DSH's data directory may sit on a different drive than the app; session logs, plugin caches and projection caches grow with use.",
         'cdrive.home': 'Data directory',
         'cdrive.category': 'Usage by category',
         'cdrive.reclaimable': 'Safe to reclaim',
         'cdrive.plan': 'Cleanup plan',
-        'cdrive.impact': 'Impact',
         'cdrive.scan': 'Re-analyze',
         'cdrive.clean': 'Clean selected',
         'cdrive.selected': '{n} selected · {size} reclaimable',
@@ -264,14 +240,13 @@ window.__ModuleLoader__.load({
         'cdrive.cache': 'Re-downloadable / rebuildable caches',
         'cdrive.note': 'Never touches workspace artifacts, tool scripts, or live session data.',
         'cdrive.notC': 'The DSH home is not on C:; no C-drive cleanup needed.',
-        'adopt.hint': 'This session has no workspace folder yet; enabling it sends new writes to sessions/<date>-<id>/.',
+        'cdrive.nothing': 'No items are safe to clean right now.',
         'badge.wantFolder': 'pending',
         'stat.sessions': 'Sessions',
         'stat.artifacts': 'Artifacts',
         'stat.bytes': 'On disk',
         'stat.missing': 'Missing',
         'stat.trash': 'Recycle bin',
-        'stat.wasted': 'Reclaimable',
         'search.sessions': 'Search session title, path or id…',
         'sort.recent': 'Recent',
         'sort.bytes': 'On disk',
@@ -292,7 +267,6 @@ window.__ModuleLoader__.load({
         'empty.search': 'No matching artifact files.',
         'empty.untracked': 'Every file belongs to a session.',
         'empty.duplicates': 'No byte-identical files found.',
-        'empty.trash': 'The recycle bin is empty.',
         'badge.declared': 'declared',
         'badge.manual': 'manual',
         'badge.inferred': 'inferred',
@@ -300,14 +274,11 @@ window.__ModuleLoader__.load({
         'badge.modified': 'edited later',
         'badge.live': 'live',
         'badge.error': 'read failed',
-        'meta.versions': 'versions',
         'meta.artifacts': 'artifacts',
-        'meta.size': 'size',
         'meta.subagents': 'subagents',
         'meta.turns': 'turns',
         'meta.updated': 'updated',
         'meta.cwd': 'workspace',
-        'meta.trashSize': 'Bin size',
         'meta.wasted': 'wasted',
         'meta.files': 'files',
         'meta.groups': 'groups',
@@ -316,8 +287,6 @@ window.__ModuleLoader__.load({
         'detail.groups': 'Artifacts',
         'detail.search': 'Search artifact files…',
         'detail.selectAll': 'Select all',
-        'detail.noVersion': 'unnumbered',
-        'untracked.title': 'Untracked files',
         'untracked.hint': 'These files never appear in a recorded session write — created by hand, or from an older history. Grouped by folder: delete a whole folder or tick rows to batch-delete.',
         'untracked.files': 'files',
         'untracked.search': 'Search folders…',
@@ -336,8 +305,6 @@ window.__ModuleLoader__.load({
         'confirm.deleteSession': 'Delete session "{name}"? Its workspace folder ({n} files, {size}) moves to the recycle bin as one unit and can be restored there; the DSH session itself is untouched.',
         'error.sessionLive': 'The session is still running in DSH; delete it there first',
         'trash.title': 'Recycle bin',
-        'trash.hint': 'Recycling only moves files; restoring refuses when the original path exists again.',
-        'dup.title': 'Duplicate files',
         'dup.hint': 'Sized first, then SHA-256, so only byte-identical content counts.',
         'dup.includeUntracked': 'Include untracked files',
         'loading': 'Loading…',
@@ -346,13 +313,8 @@ window.__ModuleLoader__.load({
         'confirm.trash': 'Move {name} to the recycle bin? The file leaves its original path.',
         'confirm.purge': 'Delete this file forever? This cannot be undone.',
         'confirm.purgeAll': 'Empty the recycle bin forever? This cannot be undone.',
-        'note.scanning': 'Reading session logs…',
         'label.placeholder': 'Name this version, e.g. "client edition"',
-        'count.of': '{n} total',
         'session.unnamed': '(untitled session)',
-        'session.root': 'root session',
-        'subagent.of': 'subagent of {name}',
-        'group.versions': '{n} versions',
         'file.unknownSize': 'unknown size',
         'footer.dataDir': 'Index location',
       },
@@ -1423,7 +1385,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'av-stat-strip' },
             h(Stat, { label: tt('cdrive.home'), value: shortPath(data.home, 34) }),
             h(Stat, { label: tt('cdrive.category'), value: fmtBytes(totalHome) }),
-            h(Stat, { label: tt('cdrive.reclaimable'), value: fmtBytes(data.totals.reclaimable), hint: `${data.plans.length} 项` })),
+            h(Stat, { label: tt('cdrive.reclaimable'), value: fmtBytes(data.totals.reclaimable), hint: tt('cdrive.selected', { n: data.plans.length, size: fmtBytes(data.totals.reclaimable) }) })),
           h('div', { className: 'av-card av-pad' },
             h('div', { className: 'av-card-title' }, tt('cdrive.category')),
             (data.categories ?? []).slice(0, 9).map((cat) => h(Meter, {
@@ -1436,11 +1398,11 @@ window.__ModuleLoader__.load({
             h('div', { className: 'av-section-head' },
               h('div', { className: 'av-card-title' }, tt('cdrive.plan')),
               selected.length > 0
-                ? h(Btn, { variant: 'primary', onClick: clean, disabled: busy }, `${tt('cdrive.clean')} · ${fmtBytes(selectedBytes)}`)
+                ? h(Btn, { variant: 'primary', onClick: clean, disabled: busy }, `${tt('cdrive.clean')} · ${tt('cdrive.selected', { n: selected.length, size: fmtBytes(selectedBytes) })}`)
                 : null),
             h('p', { className: 'av-hint' }, tt('cdrive.note')),
             (data.plans ?? []).length === 0
-              ? h(Empty, null, tt('cdrive.notC'))
+              ? h(Empty, null, tt('cdrive.nothing'))
               : (data.plans ?? []).map((plan) => h('label', {
                 key: plan.id,
                 className: `av-plan${selected.includes(plan.id) ? ' on' : ''}`,
@@ -1472,7 +1434,7 @@ window.__ModuleLoader__.load({
         const list = [...(overview?.sessions ?? [])]
         const dir = sessionOrder === 'asc' ? 1 : -1
         list.sort((a, b) => {
-          const sizeOf = (row) => sessionSort === 'bytes' ? (row.artifacts ? row.bytes / row.artifacts : 0)
+          const sizeOf = (row) => sessionSort === 'bytes' ? row.bytes
             : sessionSort === 'artifacts' ? row.artifacts
               : sessionSort === 'recent' ? row.lastActivity
                 : row.bytes
@@ -1527,7 +1489,7 @@ window.__ModuleLoader__.load({
         if (!window.confirm(tt('confirm.purgeAll'))) return
         try {
           await request('purge', { method: 'POST', body: {} })
-          setTrash([])
+          setTrash({ items: [], totals: { count: 0, bytes: 0, files: 0, folders: 0 } })
           onToast(tt('action.purged'))
           await afterChange()
         } catch (error) {
@@ -1587,7 +1549,7 @@ window.__ModuleLoader__.load({
             h('div', null, h('h3', { className: 'av-section-title' }, `${tt('stat.bytes')} · ${tt('tab.sessions')}`)),
             h(SortBar, {
               value: sessionSort, order: sessionOrder,
-              options: [{ key: 'sessionBytes' }, { key: 'bytes' }, { key: 'artifacts' }, { key: 'recent' }],
+              options: [{ key: 'sessionBytes' }, { key: 'artifacts' }, { key: 'recent' }],
               onChange: (key) => { setSessionSort(key); },
               onToggleOrder: () => setSessionOrder((v) => v === 'desc' ? 'asc' : 'desc'),
             })),
@@ -1799,7 +1761,7 @@ window.__ModuleLoader__.load({
         try {
           await request('refresh', { method: 'POST', body: {} })
           await loadOverview(true)
-          toast(tt('action.reveal'))
+          toast(tt('action.refreshed'))
         } catch (caught) {
           toast(`${tt('error.prefix')}: ${caught.message}`)
         }

@@ -55,7 +55,7 @@
 ## 管理动作
 
 - **复制路径**、**复制文件夹路径**、**下载**（浏览器直接取回文件）；
-- **回收**：移入插件自己的回收站（清单在 `<DSH_HOME>/artifact-vault/index.json`，**文件字节放在源文件所在盘的** `.dsh-artifact-vault-trash/<id>/` 里），原位置立刻消失，但可以还原。放在同盘是为了让移动只是一次瞬间改名——跨盘复制一个大文件（比如 8 GB 的镜像）在 C 盘快满时会直接 `ENOSPC` 失败；
+- **回收**：移入插件自己的回收站（清单在 `<DSH_HOME>/artifact-vault/index.json`，**文件字节放在源文件所在盘的** `.dsh-artifact-vault-trash/<id>/` 里），原位置立刻消失，但可以还原。放在同盘是为了让移动只是一次瞬间改名——跨盘复制一个大文件（比如 8 GB 的镜像）在 C 盘快满时会直接 `ENOSPC` 失败。暂存目录绝不放进被回收的文件夹自身或任何会话工作区内部（0.2.4 修复）；
 - **未归类整夹删除 / 批量删除**：一个文件夹里 100+ 个文件时不必逐条点，直接「删除文件夹」整体回收，或勾选后批量回收；
 - **回收站整体还原**：文件夹被回收后作为一个条目存在，还原时整夹回到原位；产物分组默认**收起**，点标题行才展开版本列表；
 - **按分区清理**：在会话详情页分别清理 `tools/`（工具脚本）、`artifacts/`（产物）、散落文件；在「存储」页可对全部会话逐级清理；
@@ -95,7 +95,7 @@
 | `keepBaseWritable` | `true` | 切换工作区后仍保留项目根目录的写权限 |
 | `promptRule` | `true` | 向模型注入 `tools/` `artifacts/` 约定 |
 | `trashOnSourceDrive` | `true` | 回收站字节放在源文件所在盘（瞬间改名、不占 home 盘空间）；`false` 则退回旧行为放到 `<DSH_HOME>/artifact-vault/trash/` |
-| `trashDirName` | `.dsh-artifact-vault-trash` | 同盘暂存目录名（位于每个扫描根目录下） |
+| `trashDirName` | `.dsh-artifact-vault-trash` | 同盘暂存目录名。暂存目录放在源文件所在盘：优先在管理根/项目目录下，绝不放进被回收的文件夹或任何会话工作区内部；无管理根时放该盘根目录 |
 | `autoScan` | `true` | 后台定时增量索引会话 |
 | `scanIntervalMinutes` | `10` | 定时扫描间隔（分钟） |
 | `maxScanPerBatch` | `6` | 每次扫描最多读取的会话数 |
@@ -109,13 +109,14 @@
 
 ## 自测
 
-仓库内的三份无依赖测试可以直接跑（Node 22 即可，不需要装 DSH）：
+仓库内的五份无依赖测试可以直接跑（Node 22 即可，不需要装 DSH）：
 
 ```bash
 node test/logic.mjs        # 文件名归一、版本分组、工具调用 → 路径抽取、短 ID 与分区判定
 node test/client-smoke.mjs # 加载器握手、inject 声明、settings.section 注册、样式注入
 node test/host-smoke.mjs   # 临时目录上的扫描、标题、工作区创建与接管、按分区清理、会话删除、回收站、去重、持久化
 node test/features-smoke.mjs # 文件夹回收、回收站排序与还原、C 盘占用分析与安全清理
+node test/security-smoke.mjs # 认证门：每条路由都先过 connection.requestRejection
 ```
 
 ## DSH 为什么装在 D 盘、C 盘却越来越满

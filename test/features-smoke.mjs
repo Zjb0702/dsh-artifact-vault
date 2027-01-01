@@ -129,6 +129,39 @@ assert.equal(existsSync(work), true, 'the workspace root is untouched')
 
 await assert.rejects(() => vault.cDriveClean({ ids: [`session:${liveSid}`] }), 'cleaning a non-plan id is refused')
 
+// --- C-drive clean guards: id validation, path boundary, session revival ---
+assert.equal(cleaned.freed, 'cached-zip'.length, 'freed reports the actual removed bytes')
+assert.deepEqual(cleaned.skipped, [], 'a clean with no revived session skips nothing')
+
+// a) non-string and empty ids are rejected before any plan lookup
+await assert.rejects(() => vault.cDriveClean({ ids: [123] }), /非法 id/, 'a non-string id is refused')
+await assert.rejects(() => vault.cDriveClean({ ids: [''] }), /非法 id/, 'an empty id is refused')
+
+// b) a plan whose path escapes dshHome is refused and nothing is touched
+const homeGuard = path.join(root, 'home-guard')
+await mkdir(homeGuard, { recursive: true })
+const vaultGuard = createVault(ctx, { dshHome: homeGuard, roots: [], autoScan: false })
+await vaultGuard.load()
+const outsideDir = path.join(root, 'outside-victim')
+await mkdir(outsideDir, { recursive: true })
+await writeFile(path.join(outsideDir, 'keep.txt'), 'keep')
+vaultGuard.cDriveUsage = async () => ({
+  plans: [{ id: 'evil-plan', kind: 'cache', path: outsideDir, size: 4, files: 1 }],
+})
+await assert.rejects(() => vaultGuard.cDriveClean({ ids: ['evil-plan'] }), /路径越界/, 'a plan outside dshHome is refused')
+assert.equal(existsSync(path.join(outsideDir, 'keep.txt')), true, 'the outside path is untouched')
+
+// c) a session that becomes known after the preview is skipped, not deleted
+const preview = await vault.cDriveUsage()
+assert.equal(preview.plans.some((plan) => plan.id === `session:${staleId}`), true, 'the stale session log is planned before it revives')
+records.push({ header: { ...header, id: staleId }, live: true, persisted: true })
+const revivedClean = await vault.cDriveClean({ ids: [`session:${staleId}`] })
+assert.equal(revivedClean.ok, true)
+assert.equal(revivedClean.skipped.includes(`session:${staleId}`), true, 'a session known again is skipped')
+assert.equal(revivedClean.freed, 0, 'a skipped plan frees nothing')
+assert.equal(revivedClean.done.length, 0, 'a skipped plan is not reported as done')
+assert.equal(existsSync(path.join(stale, 'session.v4.jsonl.zstd')), true, 'the revived session log stays on disk')
+
 // --- delete session: folder to the recycle bin, record ignored -----------
 const delRoot = path.join(root, 'work2')
 await mkdir(delRoot, { recursive: true })
@@ -270,6 +303,76 @@ const selfEntry = (await vault3.listTrash({})).items.find((item) => item.id === 
 assert.ok(selfEntry?.staged, 'the recycle bin records the staged path')
 assert.equal(selfEntry.staged.toLowerCase().startsWith(selfFolder.toLowerCase()), false, 'staging must never live inside the deleted folder itself')
 assert.ok(selfEntry.staged.toLowerCase().startsWith(selfRoot.toLowerCase()), 'staging lands beside the enclosing project (same volume)')
+
+// --- recycle-bin listing cache: hot reads skip the per-entry fs stat ------
+const work4 = path.join(root, 'work4')
+const home4 = path.join(root, 'home4')
+await mkdir(work4, { recursive: true })
+await mkdir(home4, { recursive: true })
+const ctx4 = {
+  logger: { warn() {} },
+  get(key) {
+    if (key === 'sessionQuery') return {
+      listSessions: async () => [],
+      readSession: async () => undefined,
+      readTitle: async () => undefined,
+    }
+    if (key === 'sessionPersistence') return { list: async () => [], stat: async () => undefined }
+    if (key === 'sessions') return { list: () => [], get: () => undefined }
+    if (key === 'tools') return null
+    return undefined
+  },
+}
+const vault4 = createVault(ctx4, { dshHome: home4, roots: [work4], autoScan: false })
+await vault4.load()
+
+const cacheFiles = []
+for (let i = 0; i < 3; i += 1) {
+  const file = path.join(work4, `cache-${i}.txt`)
+  await writeFile(file, `payload-${i}`)
+  cacheFiles.push(file)
+  await vault4.trash({ path: file })
+}
+
+const trashStart1 = performance.now()
+const trashFirst = await vault4.listTrash({ sort: 'at', order: 'desc' })
+const trashElapsed1 = performance.now() - trashStart1
+assert.equal(trashFirst.totals.count, 3, 'three recycled files are listed')
+
+const trashStart2 = performance.now()
+const trashSecond = await vault4.listTrash({ sort: 'at', order: 'desc' })
+const trashElapsed2 = performance.now() - trashStart2
+assert.equal(trashSecond.totals.count, 3, 'the cached listing keeps the same count')
+assert.ok(trashElapsed2 < trashElapsed1 || trashElapsed2 === 0, `cached listTrash is faster (cold=${trashElapsed1.toFixed(3)}ms hot=${trashElapsed2.toFixed(3)}ms)`)
+
+// Any write to index.trash (via flushSave) must invalidate the cached view.
+const cacheFile4 = path.join(work4, 'cache-3.txt')
+await writeFile(cacheFile4, 'payload-3')
+await vault4.trash({ path: cacheFile4 })
+const trashAfterWrite = await vault4.listTrash({ sort: 'at', order: 'desc' })
+assert.equal(trashAfterWrite.totals.count, 4, 'trashing another file invalidates the cache and bumps the count')
+
+// Performance probe: 300 recycled files, cold vs hot listTrash.
+const benchDir = path.join(work4, 'bench')
+await mkdir(benchDir, { recursive: true })
+const benchPaths = []
+for (let i = 0; i < 300; i += 1) {
+  const file = path.join(benchDir, `b${i}.txt`)
+  await writeFile(file, `bench-${i}`)
+  benchPaths.push(file)
+}
+await vault4.trashMany({ paths: benchPaths })
+
+const benchStart1 = performance.now()
+const benchCold = await vault4.listTrash({ sort: 'size', order: 'desc' })
+const benchColdMs = performance.now() - benchStart1
+const benchStart2 = performance.now()
+const benchHot = await vault4.listTrash({ sort: 'size', order: 'desc' })
+const benchHotMs = performance.now() - benchStart2
+assert.equal(benchCold.totals.count, 304, 'cold listing includes all recycled entries')
+assert.equal(benchHot.totals.count, 304, 'hot listing returns the cached entries')
+assert.ok(benchHotMs < benchColdMs || benchHotMs === 0, `hot listing is faster (cold=${benchColdMs.toFixed(3)}ms hot=${benchHotMs.toFixed(3)}ms)`)
+console.log(`listTrash 300-file benchmark: cold=${benchColdMs.toFixed(3)}ms hot=${benchHotMs.toFixed(3)}ms`)
 
 await rm(root, { recursive: true, force: true })
 console.log('feature smoke test passed: folder trash, sorted recycle bin, restore folder, C-drive usage plan, safe cache cleanup')

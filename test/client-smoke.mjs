@@ -123,4 +123,37 @@ assert.ok(/onDelete: deleteSession/.test(source), 'the session list must hand on
 assert.ok(/action\.deleteSession/.test(source) && /confirm\.deleteSession/.test(source), 'delete-session i18n keys are used')
 assert.ok(/error\.sessionLive/.test(source), 'live sessions must surface the refuse-to-delete hint')
 
+// --- storage / c-drive fixes ---------------------------------------------
+assert.ok(/cdrive\.nothing/.test(source), 'empty C-drive plan list must use cdrive.nothing, not cdrive.notC')
+assert.ok(/action\.refreshed/.test(source), 'refreshSizes must toast action.refreshed')
+assert.ok(!/setTrash\(\[\]\)/.test(source), 'purgeAll must not set trash state to an array')
+assert.ok(!/row\.bytes \/ row\.artifacts/.test(source), 'session sort by bytes must not use the per-artifact average')
+assert.ok(/tt\('cdrive\.selected'/.test(source), 'c-drive selected counts must use the cdrive.selected key')
+
+// --- i18n dictionary parity ------------------------------------------------
+// Every key must exist in both dictionaries, and the unused ones stay pruned.
+const dictLines = source.split(/\r?\n/)
+const zhStart = dictLines.findIndex((line) => /^\s*zh: \{/.test(line))
+const enStart = dictLines.findIndex((line) => /^\s*en: \{/.test(line))
+assert.ok(zhStart > 0 && enStart > zhStart, 'DICT must carry both zh and en blocks')
+const keysOf = (start) => {
+  const keys = new Set()
+  for (let i = start + 1; i < dictLines.length; i++) {
+    if (/^\s*\},?\s*$/.test(dictLines[i])) break
+    const match = dictLines[i].match(/^\s*'([^']+)':\s/)
+    if (match) keys.add(match[1])
+  }
+  return keys
+}
+const zhKeys = keysOf(zhStart)
+const enKeys = keysOf(enStart)
+assert.deepEqual([...zhKeys].sort(), [...enKeys].sort(), 'zh and en dictionaries must carry the exact same key set')
+assert.ok(zhKeys.size > 100, `dictionary should keep its full key set, saw ${zhKeys.size}`)
+for (const removed of ['entry.tip', 'peek.label', 'action.select', 'meta.versions', 'group.versions']) {
+  const pattern = new RegExp(`['"]${removed.replace('.', '\\.')}['"]`)
+  assert.ok(!pattern.test(source), `unused i18n key ${removed} must stay removed`)
+  assert.ok(!zhKeys.has(removed) && !enKeys.has(removed), `${removed} must not be in either dictionary`)
+}
+assert.ok(zhKeys.has('entry.label'), 'entry.label stays: the settings section label still reads it')
+
 console.log('client smoke test passed: loader handshake, inject, settings seat, locale, styles, flat artifact list + batch delete')

@@ -167,6 +167,7 @@ function createVault(ctx, config) {
   let saveTimer = null
   let scanning = null
   let refreshing = null
+  let trashCache = null
 
   const service = { index, settings, dataDir, indexFile, trashDir }
 
@@ -542,8 +543,14 @@ function createVault(ctx, config) {
   }
 
   async function flushSave() {
-    if (saving) return saving
+    if (saving) {
+      // A concurrent write (e.g. trash while a save is in flight) changes the
+      // index after updatedAt was stamped, so drop any cached recycle-bin view.
+      trashCache = null
+      return saving
+    }
     index.updatedAt = Date.now()
+    trashCache = null
     saving = (async () => {
       try {
         await writeJsonAtomic(indexFile, {
@@ -1736,6 +1743,14 @@ function createVault(ctx, config) {
    */
   async function listTrash({ sort = 'at', order = 'desc' } = {}) {
     await load()
+    if (
+      trashCache
+      && trashCache.updatedAt === index.updatedAt
+      && trashCache.sort === sort
+      && trashCache.order === order
+    ) {
+      return trashCache.payload
+    }
     const roots = rootsForScan()
     const items = []
     for (const item of index.trash) {
@@ -1746,7 +1761,9 @@ function createVault(ctx, config) {
       try {
         const st = await stat(staged)
         present = true
-        actualSize = item.kind === 'folder' ? await dirSize(staged) : st.size
+        actualSize = item.kind === 'folder'
+          ? (Number(item.size) > 0 ? Number(item.size) : await dirSize(staged))
+          : st.size
         mtime = st.mtimeMs
       } catch {
         present = false
@@ -1773,7 +1790,7 @@ function createVault(ctx, config) {
       const right = field === 'display' ? String(b[field] ?? '') : Number(b[field] ?? 0)
       return (left < right ? -1 : left > right ? 1 : 0) * direction
     })
-    return {
+    const payload = {
       items,
       totals: {
         count: items.length,
@@ -1782,6 +1799,15 @@ function createVault(ctx, config) {
         folders: items.filter((item) => item.kind === 'folder').length,
       },
     }
+    // Cache a deep copy so later mutations of the returned object cannot
+    // corrupt the cached payload; the index itself is never touched here.
+    trashCache = {
+      updatedAt: index.updatedAt,
+      sort,
+      order,
+      payload: JSON.parse(JSON.stringify(payload)),
+    }
+    return payload
   }
 
   async function restore({ id }) {
@@ -1903,6 +1929,10 @@ function createVault(ctx, config) {
     return result
   }
 
+  // Snapshot of the last previewed clean plan: execution may only act on what
+  // the user actually previewed, re-validated right before every delete.
+  let previewedPlans = null
+
   /** Full C-drive usage breakdown + a conservative, clearly scoped clean plan. */
   async function cDriveUsage() {
     await load()
@@ -1934,6 +1964,7 @@ function createVault(ctx, config) {
         plans.push({ id: cache.id, kind: 'cache', label: cache.label, path: abs, size, files: entries.length, impact: cache.reason, reversible: false })
       }
     }
+    previewedPlans = plans.map((plan) => ({ ...plan }))
     return {
       home: dshHome,
       homeOnC: isHomeOnC(),
@@ -1950,23 +1981,78 @@ function createVault(ctx, config) {
 
   /** Execute a previously-previewed clean plan, with explicit ids only. */
   async function cDriveClean({ ids = [] } = {}) {
-    const usage = await cDriveUsage()
-    const allowed = new Map(usage.plans.map((plan) => [plan.id, plan]))
+    const wanted = asList(ids)
+    for (const id of wanted) {
+      if (typeof id !== 'string' || id === '') throw new Error('不允许清理: 非法 id')
+    }
+    // A substituted planner (tests / diagnostics) always wins; otherwise act
+    // on the last previewed plan and fall back to a fresh scan when none exists.
+    const usage = service.cDriveUsage !== cDriveUsage
+      ? await service.cDriveUsage()
+      : (previewedPlans ? { plans: previewedPlans } : await service.cDriveUsage())
+    const allowed = new Map(asList(usage?.plans).map((plan) => [plan.id, plan]))
     let freed = 0
     const done = []
-    for (const id of ids) {
+    const skipped = []
+    for (const id of wanted) {
       const plan = allowed.get(id)
       if (!plan) throw new Error(`不允许清理: ${id}`)
-      if (plan.kind === 'session-log') {
-        await rm(plan.path, { recursive: true, force: true })
-      } else if (plan.kind === 'cache') {
-        const entries = (await readdir(plan.path, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile())
-        for (const entry of entries) await rm(path.join(plan.path, entry.name), { force: true })
+      if (typeof plan.path !== 'string' || !isInside(dshHome, plan.path) || pathKey(plan.path) === pathKey(dshHome)) {
+        throw new Error('不允许清理: 路径越界')
       }
-      freed += plan.size
-      done.push({ id, path: plan.path, freed: plan.size })
+      const isSessionLog = plan.kind === 'session-log'
+      if (isSessionLog) {
+        // The session may have come back between preview and execution: never
+        // delete a log whose session is known or still persisted.
+        const sessionId = plan.id.slice('session:'.length)
+        const records = await corpus()
+        let alive = records.some((record) => record.id === sessionId)
+        if (!alive) {
+          const persistence = ctx.get('sessionPersistence', false)
+          if (typeof persistence?.stat === 'function') {
+            try {
+              alive = Boolean(await persistence.stat(sessionId))
+            } catch {
+              alive = false
+            }
+          }
+        }
+        if (alive) {
+          skipped.push(id)
+          continue
+        }
+      }
+      // Measure real on-disk bytes right before deleting; a failed delete
+      // contributes nothing to `freed`.
+      const before = isSessionLog ? await dirSize(plan.path) : await folderBytes(plan.path, false)
+      let released = 0
+      try {
+        if (isSessionLog) {
+          await rm(plan.path, { recursive: true, force: true })
+          released = before
+        } else if (plan.kind === 'cache') {
+          const entries = (await readdir(plan.path, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isFile())
+          for (const entry of entries) {
+            const file = path.join(plan.path, entry.name)
+            const info = await stat(file).catch(() => null)
+            const size = info?.size ?? 0
+            try {
+              await rm(file, { force: true })
+              released += size
+            } catch {
+              /* a file that could not be removed stays and is not counted */
+            }
+          }
+        }
+      } catch {
+        released = 0
+      }
+      freed += released
+      done.push({ id, path: plan.path, freed: released })
     }
-    return { ok: true, freed, done }
+    // The preview is consumed: a later clean must re-preview first.
+    previewedPlans = null
+    return { ok: true, freed, done, skipped }
   }
 
   Object.assign(service, {
@@ -2387,16 +2473,85 @@ function registerTool(ctx, service) {
 }
 
 export function apply(ctx, config) {
-  if (globalThis[MOUNT_FLAG]) return
-  globalThis[MOUNT_FLAG] = true
+  // DSH hot-reloads a plugin by applying the NEW instance before disposing the
+  // OLD one. Release whatever instance still owns the mount slot first, so the
+  // new instance is never skipped; the teardown is idempotent, so the old
+  // ctx's later disposal is harmless.
+  const previous = globalThis[MOUNT_FLAG]
+  if (typeof previous === 'function') {
+    try {
+      previous()
+    } catch {
+      /* a stale teardown must never keep the new instance from mounting */
+    }
+  }
 
   // `activatedAt` is the safety floor for automatic adoption: a session that
   // already existed keeps its working directory until the user opts in.
   const service = createVault(ctx, { ...config, activatedAt: Date.now() })
   let timer
   let bootTimer
+  let disposed = false
+  const cleanups = new Set()
 
-  ctx.effect(() => {
+  // Every effect still hands its own disposer back to DSH (called when the
+  // plugin stops), but also joins `cleanups` so the shared teardown can release
+  // the previous instance immediately on hot reload. `cleanups` holds the exact
+  // function ctx.effect returned, so teardown and DSH call the same disposer;
+  // the inner guard makes every cleanup run at most once.
+  const effect = (fn, label) => {
+    let cleanup
+    let ran = false
+    let entry
+    const dispose = () => {
+      if (ran) return
+      ran = true
+      cleanups.delete(entry)
+      if (typeof cleanup === 'function') {
+        try {
+          cleanup()
+        } catch {
+          /* a partially released effect must not block the rest */
+        }
+      }
+    }
+    const returned = ctx.effect(() => {
+      cleanup = fn()
+      return dispose
+    }, label)
+    entry = typeof returned === 'function' ? returned : dispose
+    cleanups.add(entry)
+  }
+
+  // Shared teardown, stored as the mount guard: the next instance calls it
+  // before mounting, and the last effect disposer calls it on normal
+  // deactivation. Safe to call any number of times.
+  const teardown = () => {
+    if (disposed) return
+    disposed = true
+    for (const dispose of [...cleanups]) {
+      cleanups.delete(dispose)
+      try {
+        dispose()
+      } catch {
+        /* already released */
+      }
+    }
+    cleanups.clear()
+    if (timer !== undefined) {
+      clearInterval(timer)
+      timer = undefined
+    }
+    if (bootTimer !== undefined) {
+      clearTimeout(bootTimer)
+      bootTimer = undefined
+    }
+    void service.flushSave()
+    if (globalThis[MOUNT_FLAG] === teardown) globalThis[MOUNT_FLAG] = null
+  }
+  globalThis[MOUNT_FLAG] = teardown
+
+  effect(() => {
     const routes = makeRoutes(ctx, service)
     const disposers = routes.map((route) => ctx.webServer.register(route))
     return () => {
@@ -2410,7 +2565,7 @@ export function apply(ctx, config) {
     }
   }, 'artifact-vault: routes')
 
-  ctx.effect(() => {
+  effect(() => {
     const dispose = registerTool(ctx, service)
     return () => dispose()
   }, 'artifact-vault: tool')
@@ -2418,7 +2573,7 @@ export function apply(ctx, config) {
   // Every entered agent gets its own workspace folder. `agent/created` covers
   // the normal path; `agent/pre-step` is the safety net for an agent that was
   // already running when the bundle activated (the switch is memoized).
-  ctx.effect(() => {
+  effect(() => {
     if (service.settings.sessionFolders === false) return () => {}
     const disposers = []
     const onCreated = (payload) => {
@@ -2449,7 +2604,7 @@ export function apply(ctx, config) {
 
   // Tell the model where its own files belong, so tools/ and artifacts/ fill up
   // without the user having to repeat the convention every session.
-  ctx.effect(() => {
+  effect(() => {
     if (service.settings.sessionFolders === false || service.settings.promptRule === false) return () => {}
     const prompt = ctx.get('systemPrompt', false)
     if (typeof prompt?.section !== 'function') return () => {}
@@ -2477,17 +2632,13 @@ export function apply(ctx, config) {
     }, minutes * 60_000)
   }
 
-  ctx.effect(() => () => {
-    if (timer !== undefined) clearInterval(timer)
-    if (bootTimer !== undefined) clearTimeout(bootTimer)
-    void service.flushSave()
-    globalThis[MOUNT_FLAG] = false
-  }, 'artifact-vault: timers')
+  // Normal deactivation goes through the same shared teardown.
+  effect(() => () => teardown(), 'artifact-vault: timers')
 }
 
 // Runtime options come from the bundle's patch row or from a manual install
-// config; see DEFAULTS above and docs/DETAIL.md.
+// config; see DEFAULTS above and README.md.
 export const meta = { name: PKG_NAME, routes: ROUTE_BASE }
 
 /** Test seam: the headless suite builds a vault without a live Cordis graph. */
-export const __internals = { createVault, makeRoutes, ROUTE_BASE, WORKSPACE_RULE }
+export const __internals = { createVault, makeRoutes, apply, ROUTE_BASE, WORKSPACE_RULE }

@@ -52,7 +52,7 @@ The folder name is the creation date plus an 8-character id derived from the ses
 ## Managing files
 
 - **Copy path**, **copy folder path**, **download**;
-- **Recycle** — the bytes move to a same-drive staging folder, so a large file moves with one instant rename and needs no free space on the home volume. The manifest stays in `<DSH_HOME>/artifact-vault/index.json`. A cross-drive copy used to fail with `ENOSPC` when an 8 GB artifact on `D:` was recycled into a nearly-full `C:` home;
+- **Recycle** — the bytes move to a same-drive staging folder, so a large file moves with one instant rename and needs no free space on the home volume. The manifest stays in `<DSH_HOME>/artifact-vault/index.json`. A cross-drive copy used to fail with `ENOSPC` when an 8 GB artifact on `D:` was recycled into a nearly-full `C:` home. Staging never lands inside the folder being recycled or inside any session workspace (fixed in 0.2.4);
 - **Delete folder** — a whole untracked folder is recycled as one entry and restored as one unit;
 - **Batch delete** — tick rows in the untracked view and recycle them in one request; a failing path is reported without aborting the batch;
 - **Clean by compartment** — `tools/`, `artifacts/`, or loose files, per session or across all sessions;
@@ -104,7 +104,7 @@ These keys go in the bundle's patch row `config`:
 | `keepBaseWritable` | `true` | Keep the project root writable after switching |
 | `promptRule` | `true` | Inject the `tools/` `artifacts/` convention into the prompt |
 | `trashOnSourceDrive` | `true` | Stage recycled bytes on the source drive; `false` returns to `<DSH_HOME>/artifact-vault/trash/` |
-| `trashDirName` | `.dsh-artifact-vault-trash` | Same-drive staging directory name |
+| `trashDirName` | `.dsh-artifact-vault-trash` | Same-drive staging directory name. The staging folder lives on the source file's drive: preferably under the managed root / project directory, never inside the folder being recycled or inside any session workspace; with no managed root it goes to that drive's root |
 | `autoScan` | `true` | Background incremental indexing |
 | `scanIntervalMinutes` | `10` | Rescan interval |
 | `maxScanPerBatch` | `6` | Sessions read per scan request |
@@ -125,6 +125,7 @@ node test/logic.mjs          # filename normalization, version grouping, tool-ca
 node test/client-smoke.mjs   # loader handshake, inject list, settings.section registration, style injection
 node test/host-smoke.mjs     # scan, titles, workspace creation/adoption, compartment cleanup, recycle bin, dedupe, persistence
 node test/features-smoke.mjs # folder recycle, sorted bin, C-drive plan, safe cache cleanup
+node test/security-smoke.mjs   # auth gate: every route passes connection.requestRejection first
 ```
 
 ## Platforms
