@@ -130,6 +130,12 @@ assert.ok(!/setTrash\(\[\]\)/.test(source), 'purgeAll must not set trash state t
 assert.ok(!/row\.bytes \/ row\.artifacts/.test(source), 'session sort by bytes must not use the per-artifact average')
 assert.ok(/tt\('cdrive\.selected'/.test(source), 'c-drive selected counts must use the cdrive.selected key')
 
+// --- pin + cleanup dry-run preview ---------------------------------------
+assert.ok(/request\('pin'/.test(source), 'VersionRow must call the /pin route')
+assert.ok(/cleanup-preview/.test(source), 'cleanup flows must preview with /cleanup-preview first')
+assert.ok(/badge\.pinned/.test(source), 'pinned status must use badge.pinned')
+assert.ok(/confirm\.pinnedNote/.test(source) && /confirm\.cleanPreview/.test(source), 'pin + preview i18n keys must be used')
+
 // --- i18n dictionary parity ------------------------------------------------
 // Every key must exist in both dictionaries, and the unused ones stay pruned.
 const dictLines = source.split(/\r?\n/)
@@ -149,11 +155,39 @@ const zhKeys = keysOf(zhStart)
 const enKeys = keysOf(enStart)
 assert.deepEqual([...zhKeys].sort(), [...enKeys].sort(), 'zh and en dictionaries must carry the exact same key set')
 assert.ok(zhKeys.size > 100, `dictionary should keep its full key set, saw ${zhKeys.size}`)
+for (const key of ['action.pin', 'action.unpin', 'action.pinned', 'action.unpinned', 'badge.pinned', 'confirm.pinnedNote', 'confirm.cleanPreview', 'action.nothingToClean']) {
+  assert.ok(zhKeys.has(key) && enKeys.has(key), `i18n key ${key} must exist in both dictionaries`)
+}
 for (const removed of ['entry.tip', 'peek.label', 'action.select', 'meta.versions', 'group.versions']) {
   const pattern = new RegExp(`['"]${removed.replace('.', '\\.')}['"]`)
   assert.ok(!pattern.test(source), `unused i18n key ${removed} must stay removed`)
   assert.ok(!zhKeys.has(removed) && !enKeys.has(removed), `${removed} must not be in either dictionary`)
 }
 assert.ok(zhKeys.has('entry.label'), 'entry.label stays: the settings section label still reads it')
+
+// --- F3 reveal + F6 claim ---------------------------------------------------
+assert.ok(/request\('reveal'/.test(source), 'VersionRow and SessionDetail must call the /reveal route')
+assert.ok(/request\('claim'/.test(source), 'UntrackedView must call the /claim route')
+assert.ok(/action\.showInFolder/.test(source) && /action\.openFolder/.test(source), 'the reveal buttons must use their i18n keys')
+assert.ok(/action\.claim\b/.test(source) && /action\.claimed/.test(source), 'the claim button and toast must use their i18n keys')
+assert.ok(/sessions:\s*overview\?\./.test(source), 'PanelPage must pass overview sessions into UntrackedView')
+
+// --- F1 session-page bulk actions ------------------------------------------
+assert.ok(/request\('session-delete-many'/.test(source), 'the session list must batch-delete through /session-delete-many')
+assert.ok(/request\('cleanup-many'/.test(source), 'selected tool scripts must go through /cleanup-many')
+assert.ok(/onToggle: toggle/.test(source), 'SessionRow must receive the selection toggle')
+assert.ok(/action\.deleteSelected/.test(source) && /confirm\.deleteSelected/.test(source), 'bulk delete i18n keys are used')
+assert.ok(/action\.cleanToolsSelected/.test(source) && /confirm\.cleanToolsSelected/.test(source), 'bulk clean i18n keys are used')
+assert.ok(/action\.sessionDeletedMany/.test(source), 'the batch toast must use action.sessionDeletedMany')
+
+// --- F4 session-page area filter -------------------------------------------
+assert.ok(/area\.all/.test(source), 'the area filter must offer the All compartment')
+assert.ok(/areaFilter/.test(source), 'PanelPage must keep area-filter state')
+assert.ok(/row\.areas\?\.\[areaFilter\]\?\.bytes/.test(source), 'an active area filter must sort/display by that compartment size')
+
+// --- F2 recycle-bin expiry hint --------------------------------------------
+assert.ok(/purge-stale/.test(source), 'the storage view must call the /purge-stale route')
+assert.ok(/trash\.stale/.test(source), 'expired items must render the trash.stale pill')
+assert.ok(/action\.purgeStale/.test(source), 'the purge-expired button must use action.purgeStale')
 
 console.log('client smoke test passed: loader handshake, inject, settings seat, locale, styles, flat artifact list + batch delete')

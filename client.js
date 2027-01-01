@@ -40,9 +40,18 @@ window.__ModuleLoader__.load({
         'action.purge': '彻底删除',
         'action.purged': '已彻底删除',
         'action.purgeAll': '清空回收站',
+        'action.purgeStale': '清理 {n} 天前的回收项（{size}）',
+        'action.purgeStaleDone': '已清理 {n} 个过期回收项，释放 {size}',
         'action.declare': '标注',
         'action.save': '保存',
         'action.cancel': '取消',
+        'action.confirm': '确定',
+        'action.showInFolder': '打开所在位置',
+        'action.openFolder': '打开文件夹',
+        'action.claim': '认领到会话',
+        'action.claimed': '已归属到会话',
+        'claim.pick': '把「{name}」归属到会话：',
+        'claim.placeholder': '选择会话…',
         'action.reveal': '刷新',
         'action.refreshed': '已刷新文件尺寸',
         'action.copyFolder': '复制文件夹路径',
@@ -51,6 +60,12 @@ window.__ModuleLoader__.load({
         'action.adoptAll': '为全部会话启用工作区',
         'action.clean': '清理',
         'action.cleaned': '已清理 {n} 个文件（{size}）',
+        'action.pin': '锁定',
+        'action.unpin': '解除锁定',
+        'action.pinned': '已锁定',
+        'action.unpinned': '已解除锁定',
+        'action.nothingToClean': '没有可清理的文件',
+        'area.all': '全部',
         'area.tools': '工具脚本',
         'area.artifacts': '产物',
         'area.loose': '散落文件',
@@ -67,6 +82,8 @@ window.__ModuleLoader__.load({
         'storage.adoptCard': '会话工作区',
         'storage.adoptHint': '给已有会话补建 sessions/<日期>-<ID>/{tools,artifacts} 文件夹；进行中的会话在详情页单独启用。',
         'confirm.cleanArea': '把本会话「{area}」里的文件移入回收站？',
+        'confirm.pinnedNote': '已锁定的产物会自动跳过。',
+        'confirm.cleanPreview': '将把 {count} 个文件（{size}）移入回收站{pinned}。继续？',
         'confirm.cleanToolsAll': '把全部会话工作区里的工具脚本移入回收站？',
         'confirm.cleanArtifactsAll': '把全部会话工作区里的产物移入回收站？（请先清理工具脚本）',
         'confirm.cleanLooseAll': '把全部会话工作区根目录下的散落文件移入回收站？',
@@ -74,6 +91,7 @@ window.__ModuleLoader__.load({
         'action.trashFolder': '删除文件夹',
         'confirm.trash': '把 {name} 移入回收站？文件会从原位置移走。',
         'trash.missing': '暂存文件已丢失',
+        'trash.stale': '已过期',
         'trash.empty2': '回收站是空的。被回收的文件与文件夹会显示在这里，可还原或彻底删除。',
         'trash.subtitle': '回收项按时间倒序排列；同盘暂存不占用 C 盘空间。',
         'cdrive.title': 'C 盘占用分析',
@@ -119,6 +137,7 @@ window.__ModuleLoader__.load({
         'empty.untracked': '所有文件都已归属到某个会话。',
         'empty.duplicates': '没有发现内容完全相同的文件。',
         'badge.declared': '已标注',
+        'badge.pinned': '已锁定',
         'badge.manual': '手工',
         'badge.inferred': '推断',
         'badge.missing': '已缺失',
@@ -154,6 +173,13 @@ window.__ModuleLoader__.load({
         'action.deleteSession': '删除会话',
         'action.sessionDeleted': '已删除会话，文件夹已移入回收站',
         'confirm.deleteSession': '删除会话「{name}」？其工作区文件夹（含 {n} 个文件、{size}）将整体移入回收站，可在回收站还原；DSH 的会话记录不受影响。',
+        'action.selectSession': '选择会话',
+        'action.deleteSelected': '删除所选会话',
+        'action.cleanToolsSelected': '清理所选的工具脚本',
+        'confirm.deleteSelected': '删除所选的 {n} 个会话？它们的工作区文件夹将整体移入回收站，进行中的会话会被跳过。',
+        'confirm.cleanToolsSelected': '把所选 {n} 个会话的工具脚本移入回收站？',
+        'action.sessionDeletedMany': '已删除 {n} 个会话，{failed} 个跳过',
+        'sessions.selected': '已选 {n} 个会话 · 共 {size}',
         'error.sessionLive': '会话仍在 DSH 中运行，请先在 DSH 中删除该会话',
         'trash.title': '回收站',
         'dup.hint': '按大小初筛后用 SHA-256 校验内容，完全一致的才算重复。',
@@ -163,6 +189,7 @@ window.__ModuleLoader__.load({
         'retry': '重试',
         'confirm.purge': '彻底删除这个文件？无法恢复。',
         'confirm.purgeAll': '彻底清空回收站？无法恢复。',
+        'confirm.purgeStale': '彻底删除 {n} 天前的 {count} 个回收项（{size}）？无法恢复。',
         'label.placeholder': '给这个版本起个名字，例如「客户版」',
         'session.unnamed': '（未命名会话）',
         'file.unknownSize': '大小未知',
@@ -190,9 +217,18 @@ window.__ModuleLoader__.load({
         'action.purge': 'Delete forever',
         'action.purged': 'Deleted forever',
         'action.purgeAll': 'Empty recycle bin',
+        'action.purgeStale': 'Remove items older than {n} days ({size})',
+        'action.purgeStaleDone': 'Removed {n} expired items, freed {size}',
         'action.declare': 'Label',
         'action.save': 'Save',
         'action.cancel': 'Cancel',
+        'action.confirm': 'Confirm',
+        'action.showInFolder': 'Show in folder',
+        'action.openFolder': 'Open folder',
+        'action.claim': 'Attribute to session',
+        'action.claimed': 'Attributed to session',
+        'claim.pick': 'Attribute "{name}" to session:',
+        'claim.placeholder': 'Choose a session…',
         'action.reveal': 'Refresh',
         'action.refreshed': 'File sizes refreshed',
         'action.copyFolder': 'Copy folder path',
@@ -201,6 +237,12 @@ window.__ModuleLoader__.load({
         'action.adoptAll': 'Enable workspaces for all sessions',
         'action.clean': 'Clean',
         'action.cleaned': 'Cleaned {n} files ({size})',
+        'action.pin': 'Pin',
+        'action.unpin': 'Unpin',
+        'action.pinned': 'Pinned',
+        'action.unpinned': 'Unpinned',
+        'action.nothingToClean': 'Nothing to clean',
+        'area.all': 'All',
         'area.tools': 'Tool scripts',
         'area.artifacts': 'Artifacts',
         'area.loose': 'Loose files',
@@ -217,12 +259,15 @@ window.__ModuleLoader__.load({
         'storage.adoptCard': 'Session workspaces',
         'storage.adoptHint': 'Backfills sessions/<date>-<id>/{tools,artifacts} for existing sessions; a live session can enable its own from the detail page.',
         'confirm.cleanArea': 'Move the files in this session\'s "{area}" to the recycle bin?',
+        'confirm.pinnedNote': 'Pinned artifacts are skipped automatically.',
+        'confirm.cleanPreview': 'Move {count} files ({size}) to the recycle bin{pinned}. Continue?',
         'confirm.cleanToolsAll': 'Move every session\'s tool scripts to the recycle bin?',
         'confirm.cleanArtifactsAll': 'Move every session\'s artifacts to the recycle bin? (Clean tool scripts first.)',
         'confirm.cleanLooseAll': 'Move every loose file at the session workspace root to the recycle bin?',
         'trash.folder': 'session folder',
         'action.trashFolder': 'Delete folder',
         'trash.missing': 'staged file missing',
+        'trash.stale': 'expired',
         'trash.empty2': 'The recycle bin is empty. Recycled files and folders appear here, ready to restore or delete forever.',
         'trash.subtitle': 'Items are ordered by time; same-drive staging uses no C-drive space.',
         'cdrive.title': 'C-drive usage',
@@ -268,6 +313,7 @@ window.__ModuleLoader__.load({
         'empty.untracked': 'Every file belongs to a session.',
         'empty.duplicates': 'No byte-identical files found.',
         'badge.declared': 'declared',
+        'badge.pinned': 'pinned',
         'badge.manual': 'manual',
         'badge.inferred': 'inferred',
         'badge.missing': 'missing',
@@ -303,6 +349,13 @@ window.__ModuleLoader__.load({
         'action.deleteSession': 'Delete session',
         'action.sessionDeleted': 'Session removed; its folder moved to the recycle bin',
         'confirm.deleteSession': 'Delete session "{name}"? Its workspace folder ({n} files, {size}) moves to the recycle bin as one unit and can be restored there; the DSH session itself is untouched.',
+        'action.selectSession': 'Select sessions',
+        'action.deleteSelected': 'Delete selected sessions',
+        'action.cleanToolsSelected': 'Clean tool scripts of selected',
+        'confirm.deleteSelected': 'Delete {n} selected sessions? Their workspace folders move to the recycle bin as one unit; running sessions are skipped.',
+        'confirm.cleanToolsSelected': 'Move the tool scripts of {n} selected sessions to the recycle bin?',
+        'action.sessionDeletedMany': 'Deleted {n} sessions, {failed} skipped',
+        'sessions.selected': '{n} selected · {size} total',
         'error.sessionLive': 'The session is still running in DSH; delete it there first',
         'trash.title': 'Recycle bin',
         'dup.hint': 'Sized first, then SHA-256, so only byte-identical content counts.',
@@ -313,6 +366,7 @@ window.__ModuleLoader__.load({
         'confirm.trash': 'Move {name} to the recycle bin? The file leaves its original path.',
         'confirm.purge': 'Delete this file forever? This cannot be undone.',
         'confirm.purgeAll': 'Empty the recycle bin forever? This cannot be undone.',
+        'confirm.purgeStale': 'Permanently remove {count} recycle-bin items older than {n} days ({size})? This cannot be undone.',
         'label.placeholder': 'Name this version, e.g. "client edition"',
         'session.unnamed': '(untitled session)',
         'file.unknownSize': 'unknown size',
@@ -444,6 +498,33 @@ window.__ModuleLoader__.load({
       return payload
     }
 
+    // Dry-run a cleanup, then ask for confirmation with the exact file list.
+    // Returns the preview payload when the user confirms, or null otherwise.
+    async function previewCleanup(body, tt, onToast) {
+      let preview
+      try {
+        preview = await request('cleanup-preview', { method: 'POST', body })
+      } catch (error) {
+        onToast(`${tt('error.prefix')}: ${error.message}`)
+        return null
+      }
+      const count = Number(preview?.count ?? 0)
+      if (count === 0) {
+        onToast(tt('action.nothingToClean'))
+        return null
+      }
+      const files = Array.isArray(preview?.files) ? preview.files.slice(0, 5) : []
+      const names = files.map((file) => `  ${String(file?.path ?? '').split(/[\\/]/).pop()} (${fmtBytes(file?.size)})`)
+      const note = tt('confirm.pinnedNote').replace(/[。.]\s*$/, '')
+      const head = tt('confirm.cleanPreview', {
+        count,
+        size: fmtBytes(preview?.bytes ?? 0),
+        pinned: ` · ${note}`,
+      })
+      if (!window.confirm(names.length > 0 ? `${head}\n${names.join('\n')}` : head)) return null
+      return preview
+    }
+
     // ------------------------------------------------- cross-slot selection
     const vaultStore = { sessionId: null, tab: 'sessions', listeners: new Set() }
 
@@ -482,6 +563,7 @@ window.__ModuleLoader__.load({
     .av-btn.primary{background:var(--dsw-alias-brand-primary,#4f46e5);border-color:transparent;color:#fff}
     .av-btn.primary:hover:not(:disabled){filter:brightness(1.06);background:var(--dsw-alias-brand-primary,#4f46e5)}
     .av-btn.ghost{background:transparent;border-color:transparent;padding:3px 7px;color:var(--dsw-alias-label-secondary,#6b7280)}
+    .av-select{border:1px solid var(--dsw-alias-border-l1,#e5e7eb);background:var(--dsw-alias-bg-base,#fff);border-radius:8px;padding:5px 8px;font-size:12px;color:inherit;outline:none;max-width:280px}
     .av-btn.ghost:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2,#f3f4f6);color:var(--dsw-alias-label-primary,#111)}
     .av-btn.danger{color:var(--dsw-alias-state-error-primary,#dc2626)}
     .av-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}
@@ -707,7 +789,7 @@ window.__ModuleLoader__.load({
     }
 
     // ------------------------------------------------------------ session row
-    function SessionRow({ row, onOpen, onDelete }) {
+    function SessionRow({ row, onOpen, onDelete, selected = false, onToggle, area = 'all' }) {
       const tt = useLocaleText()
       const title = row.title || tt('session.unnamed')
       const pills = []
@@ -726,6 +808,20 @@ window.__ModuleLoader__.load({
           }
         },
       },
+        onToggle
+          ? h('input', {
+            type: 'checkbox',
+            className: 'av-check',
+            checked: selected,
+            disabled: row.live,
+            title: row.live ? tt('error.sessionLive') : tt('action.selectSession'),
+            onClick: (event) => event.stopPropagation(),
+            onChange: (event) => {
+              event.stopPropagation()
+              onToggle(row.id)
+            },
+          })
+          : null,
         h('div', { className: 'main' },
           h('div', { className: 'name' }, title,
             row.shortId ? h('span', { className: 'av-code' }, row.shortId) : null,
@@ -733,7 +829,9 @@ window.__ModuleLoader__.load({
           h('div', { className: 'path' }, shortPath(row.workspace?.folder ?? row.cwd ?? row.id, 96))),
         h('div', { className: 'metrics' },
           h('span', null, `${row.artifacts} ${tt('meta.artifacts')}`),
-          h('span', null, fmtBytes(row.bytes)),
+          area !== 'all'
+            ? h('span', null, `${tt(`area.${area}`)} ${fmtBytes(row.areas?.[area]?.bytes ?? 0)}`)
+            : h('span', null, fmtBytes(row.bytes)),
           h('span', null, fmtTime(row.lastActivity)),
           onDelete
             ? h('button', {
@@ -757,7 +855,10 @@ window.__ModuleLoader__.load({
       const [editing, setEditing] = useState(false)
       const [label, setLabel] = useState(version.label ?? '')
       const [busy, setBusy] = useState(false)
-      const statusPills = (version.status ?? []).map((status) => h(Pill, { key: status, kind: status }, tt(`badge.${status}`)))
+      const statusPills = (version.status ?? []).map((status) => h(Pill, {
+        key: status,
+        kind: status === 'pinned' ? 'declared' : status,
+      }, status === 'pinned' ? tt('badge.pinned') : tt(`badge.${status}`)))
 
       const saveLabel = async () => {
         setBusy(true)
@@ -794,12 +895,37 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const togglePin = async () => {
+        const next = !version.pinned
+        setBusy(true)
+        try {
+          await request('pin', {
+            method: 'POST',
+            body: { sessionId: version.writtenBy?.[0], path: version.path, pinned: next },
+          })
+          onToast(tt(next ? 'action.pinned' : 'action.unpinned'))
+          onChanged()
+        } catch (error) {
+          onToast(`${tt('error.prefix')}: ${error.message}`)
+        } finally {
+          setBusy(false)
+        }
+      }
+
       const copy = async () => {
         try {
           await copyText(version.path)
           onToast(tt('action.copied'))
         } catch {
           onToast(version.path)
+        }
+      }
+
+      const showInFolder = async () => {
+        try {
+          await request('reveal', { method: 'POST', body: { path: version.path } })
+        } catch (error) {
+          onToast(`${tt('error.prefix')}: ${error.message}`)
         }
       }
 
@@ -844,6 +970,14 @@ window.__ModuleLoader__.load({
               download: version.name,
               style: { textDecoration: 'none' },
             }, tt('action.download')),
+            h('button', { type: 'button', className: 'av-btn ghost', onClick: showInFolder, title: version.path }, tt('action.showInFolder')),
+            h('button', {
+              type: 'button',
+              className: 'av-btn ghost',
+              onClick: togglePin,
+              disabled: busy,
+              title: tt(version.pinned ? 'action.unpin' : 'action.pin'),
+            }, '📌'),
             h('button', { type: 'button', className: 'av-btn ghost', onClick: () => setEditing(true) }, tt('action.declare')),
             h('button', { type: 'button', className: 'av-btn ghost danger', onClick: recycle, disabled: busy }, tt('action.trash'))))
     }
@@ -878,7 +1012,8 @@ window.__ModuleLoader__.load({
       }, [load])
 
       const clean = useCallback(async (area) => {
-        if (!window.confirm(tt('confirm.cleanArea', { area: tt(`area.${area}`) }))) return
+        const preview = await previewCleanup({ sessionId, area }, tt, onToast)
+        if (!preview) return
         try {
           const result = await request('cleanup', { method: 'POST', body: { sessionId, area } })
           onToast(tt('action.cleaned', { n: result.moved, size: fmtBytes(result.bytes) }))
@@ -1034,6 +1169,16 @@ window.__ModuleLoader__.load({
                 onToast(tt('action.copied'))
               },
             }, tt('action.copyFolder')),
+            h(Btn, {
+              variant: 'ghost',
+              onClick: async () => {
+                try {
+                  await request('reveal', { method: 'POST', body: { path: workspace.folder } })
+                } catch (caught) {
+                  onToast(`${tt('error.prefix')}: ${caught.message}`)
+                }
+              },
+            }, tt('action.openFolder')),
             workspace.adopted
               ? null
               : h(Btn, { variant: 'ghost', onClick: adopt }, tt('action.adopt')))
@@ -1126,7 +1271,7 @@ window.__ModuleLoader__.load({
     // was concrete: 128 rows in ssg500-eve means 128 clicks. So every bucket is
     // a collapsible box with (a) a whole-folder delete and (b) per-row
     // checkboxes that batch-delete the selection.
-    function UntrackedView({ onToast }) {
+    function UntrackedView({ onToast, sessions = [] }) {
       const tt = useLocaleText()
       const [data, setData] = useState(null)
       const [error, setError] = useState(null)
@@ -1137,6 +1282,13 @@ window.__ModuleLoader__.load({
       const [sort, setSort] = useState('size')
       const [order, setOrder] = useState('desc')
       const [query, setQuery] = useState('')
+      const [claimTarget, setClaimTarget] = useState(null)
+      const [claimSessionId, setClaimSessionId] = useState('')
+
+      // F6: sessions listed oldest-title-first so the picker is stable while
+      // the overview refreshes behind it.
+      const sessionOptions = useMemo(() => [...(sessions ?? [])].sort((a, b) =>
+        String(a.title ?? '').localeCompare(String(b.title ?? ''))), [sessions])
 
       const load = useCallback(async () => {
         setLoading(true)
@@ -1160,6 +1312,23 @@ window.__ModuleLoader__.load({
         try {
           await request('trash', { method: 'POST', body: { path: file.path } })
           onToast(tt('action.trashed'))
+          await load()
+        } catch (caught) {
+          onToast(`${tt('error.prefix')}: ${caught.message}`)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      /** Attribute one untracked file to a chosen session via /claim. */
+      const claimOne = async (file, sessionId) => {
+        if (!file || !sessionId) return
+        setBusy(true)
+        try {
+          await request('claim', { method: 'POST', body: { path: file.path, sessionId } })
+          onToast(tt('action.claimed'))
+          setClaimTarget(null)
+          setClaimSessionId('')
           await load()
         } catch (caught) {
           onToast(`${tt('error.prefix')}: ${caught.message}`)
@@ -1271,6 +1440,20 @@ window.__ModuleLoader__.load({
             h(Btn, { variant: 'ghost', onClick: () => setSelected(new Set()) }, tt('action.clear')),
             h(Btn, { variant: 'danger', onClick: trashSelected, disabled: busy }, tt('action.trashSelected')))
           : null,
+        claimTarget
+          ? h('div', { className: 'av-bulkbar' },
+            h('span', null, tt('claim.pick', { name: claimTarget.display.split('/').slice(-1)[0] })),
+            h('select', {
+              className: 'av-select',
+              value: claimSessionId,
+              onChange: (event) => setClaimSessionId(event.target.value),
+            },
+              h('option', { value: '' }, tt('claim.placeholder')),
+              sessionOptions.map((row) => h('option', { key: row.id, value: row.id },
+                `${row.title || row.id} (${row.shortId ?? String(row.id).slice(-8)})`))),
+            h(Btn, { onClick: () => claimOne(claimTarget, claimSessionId), disabled: busy || !claimSessionId }, tt('action.confirm')),
+            h(Btn, { variant: 'ghost', onClick: () => { setClaimTarget(null); setClaimSessionId('') } }, tt('action.cancel')))
+          : null,
         error ? h('div', { className: 'av-err' }, h('span', null, error), h(Btn, { variant: 'ghost', onClick: load }, tt('retry'))) : null,
         loading && !data ? h(Skel, null) : null,
         data && data.totals.files === 0 ? h(Empty, null, tt('empty.untracked')) : null,
@@ -1312,6 +1495,12 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'av-rowline-name', title: file.path }, file.display.split('/').slice(-1)[0]),
                   h('span', { className: 'av-rowline-size' }, fmtBytes(file.size)),
                   h('span', { className: 'av-rowline-time' }, fmtTime(file.mtimeMs)),
+                  h('button', {
+                    type: 'button',
+                    className: 'av-btn ghost',
+                    disabled: busy || sessionOptions.length === 0,
+                    onClick: () => { setClaimSessionId(''); setClaimTarget(file) },
+                  }, tt('action.claim')),
                   h('button', {
                     type: 'button',
                     className: 'av-btn ghost danger',
@@ -1497,8 +1686,30 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const cleanAll = async (area, confirmKey) => {
-        if (!window.confirm(tt(confirmKey))) return
+      // Stale items are only flagged until the user asks; this never runs on a
+      // timer. The cutoff lives on the host (trashMaxAgeDays).
+      const purgeStale = async () => {
+        const stale = trash?.stale ?? {}
+        if (!window.confirm(tt('confirm.purgeStale', {
+          n: stale.days ?? 30,
+          count: fmtCount(stale.count ?? 0),
+          size: fmtBytes(stale.bytes ?? 0),
+        }))) return
+        try {
+          const result = await request('purge-stale', { method: 'POST' })
+          onToast(tt('action.purgeStaleDone', {
+            n: fmtCount(result?.purged ?? 0),
+            size: fmtBytes(result?.freed ?? 0),
+          }))
+          await afterChange()
+        } catch (error) {
+          onToast(`${tt('error.prefix')}: ${error.message}`)
+        }
+      }
+
+      const cleanAll = async (area) => {
+        const preview = await previewCleanup({ all: true, area }, tt, onToast)
+        if (!preview) return
         try {
           const result = await request('cleanup', { method: 'POST', body: { all: true, area } })
           onToast(tt('action.cleaned', { n: result.moved, size: fmtBytes(result.bytes) }))
@@ -1535,7 +1746,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'av-prio-top' },
               h('span', { className: 'av-prio-num' }, index + 1),
               h('span', { className: 'av-prio-title' }, item.title),
-              h(Btn, { variant: 'ghost danger', onClick: () => cleanAll(item.key, item.confirm) }, tt('action.clean'))),
+              h(Btn, { variant: 'ghost danger', onClick: () => cleanAll(item.key) }, tt('action.clean'))),
             h(Meter, { label: item.hint, value: item.bytes, max: Math.max(overview?.totals?.bytes ?? 1, 1) }))),
             h('div', { className: 'av-prio av-prio-adopt' },
               h('div', { className: 'av-prio-top' },
@@ -1582,6 +1793,13 @@ window.__ModuleLoader__.load({
                 onChange: (key) => setTrashSort(key),
                 onToggleOrder: () => setTrashOrder((v) => v === 'desc' ? 'asc' : 'desc'),
               }),
+              (trash?.stale?.count > 0) ? h(Btn, {
+                variant: 'ghost danger',
+                onClick: purgeStale,
+              }, tt('action.purgeStale', {
+                n: trash.stale.days ?? 30,
+                size: fmtBytes(trash.stale.bytes ?? 0),
+              })) : null,
               (trashItems.length > 0) ? h(Btn, { variant: 'ghost danger', onClick: purgeAll }, tt('action.purgeAll')) : null)),
           trashError ? h('div', { className: 'av-err' }, h('span', null, trashError), h(Btn, { variant: 'ghost', onClick: loadTrash }, tt('retry'))) : null,
           trash === null ? h(Skel, null) : null,
@@ -1591,6 +1809,7 @@ window.__ModuleLoader__.load({
               entry.kind === 'folder' ? h(Pill, { kind: 'manual' }, tt('trash.folder')) : h(Pill, { kind: 'inferred' }, tt('meta.files')),
               h('span', { className: 'av-trash-name', title: entry.path }, entry.display.split('/').slice(-1)[0] || entry.path),
               !entry.present ? h(Pill, { kind: 'missing' }, tt('trash.missing')) : null,
+              entry.stale ? h(Pill, { kind: 'modified' }, tt('trash.stale')) : null,
               h('span', { className: 'av-trash-spacer' }),
               h('span', { className: 'fmeta' }, fmtBytes(entry.size)),
               h('span', { className: 'fmeta' }, fmtTime(entry.at)),
@@ -1681,6 +1900,8 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('')
       const [sort, setSort] = useState('recent')
       const [sortOrder, setSortOrder] = useState('desc')
+      const [areaFilter, setAreaFilter] = useState('all')
+      const [selected, setSelected] = useState(() => new Set())
       const [notice, setNotice] = useState(null)
       const [detailId, setDetailId] = useState(vault.sessionId ?? null)
       const noticeTimer = useRef(null)
@@ -1727,12 +1948,66 @@ window.__ModuleLoader__.load({
         try {
           await request('session-delete', { method: 'POST', body: { id: row.id } })
           toast(tt('action.sessionDeleted'))
+          setSelected((previous) => {
+            if (!previous.has(row.id)) return previous
+            const next = new Set(previous)
+            next.delete(row.id)
+            return next
+          })
           if (detailId === row.id) setDetailId(null)
           await loadOverview(false)
         } catch (caught) {
           toast(`${tt('error.prefix')}: ${caught.message}`)
         }
       }, [detailId, loadOverview, toast, tt])
+
+      const toggle = useCallback((id) => {
+        setSelected((previous) => {
+          const next = new Set(previous)
+          if (next.has(id)) next.delete(id)
+          else next.add(id)
+          return next
+        })
+      }, [])
+
+      const selectedBytes = useMemo(() => {
+        if (selected.size === 0) return 0
+        let total = 0
+        for (const row of overview?.sessions ?? []) {
+          if (selected.has(row.id)) total += Number(row.bytes ?? 0)
+        }
+        return total
+      }, [selected, overview])
+
+      const cleanToolsSelected = useCallback(async () => {
+        const ids = [...selected]
+        if (ids.length === 0) return
+        if (!window.confirm(tt('confirm.cleanToolsSelected', { n: ids.length }))) return
+        try {
+          const result = await request('cleanup-many', { method: 'POST', body: { sessionIds: ids, area: 'tools' } })
+          toast(tt('action.cleaned', { n: result.moved, size: fmtBytes(result.bytes) }))
+          setSelected(new Set())
+          await loadOverview(false)
+        } catch (caught) {
+          toast(`${tt('error.prefix')}: ${caught.message}`)
+        }
+      }, [selected, loadOverview, toast, tt])
+
+      const deleteSelected = useCallback(async () => {
+        const ids = [...selected]
+        if (ids.length === 0) return
+        if (!window.confirm(tt('confirm.deleteSelected', { n: ids.length }))) return
+        try {
+          const result = await request('session-delete-many', { method: 'POST', body: { ids } })
+          const failed = Array.isArray(result.failed) ? result.failed.length : Number(result.failed ?? 0)
+          toast(tt('action.sessionDeletedMany', { n: result.moved, failed }))
+          setSelected(new Set())
+          if (detailId && ids.includes(detailId)) setDetailId(null)
+          await loadOverview(false)
+        } catch (caught) {
+          toast(`${tt('error.prefix')}: ${caught.message}`)
+        }
+      }, [selected, detailId, loadOverview, toast, tt])
 
       const runScan = useCallback(async () => {
         setScan({ done: 0, total: 0 })
@@ -1770,11 +2045,15 @@ window.__ModuleLoader__.load({
       const sessions = useMemo(() => {
         const rows = [...(overview?.sessions ?? [])]
         const needle = query.trim().toLowerCase()
-        const filtered = needle === ''
+        const matched = needle === ''
           ? rows
           : rows.filter((row) => `${row.title ?? ''} ${row.cwd ?? ''} ${row.id}`.toLowerCase().includes(needle))
+        const filtered = areaFilter === 'all'
+          ? matched
+          : matched.filter((row) => (row.areas?.[areaFilter]?.bytes ?? 0) > 0)
         const dir = sortOrder === 'asc' ? 1 : -1
         const valueOf = (row) => {
+          if (sort === 'areaBytes') return row.areas?.[areaFilter]?.bytes ?? 0
           if (sort === 'bytes') return row.bytes
           if (sort === 'mtime') return row.lastActivity
           if (sort === 'artifacts') return row.artifacts
@@ -1787,7 +2066,23 @@ window.__ModuleLoader__.load({
           if (typeof av === 'string') return av.localeCompare(bv) * dir
           return (av - bv) * dir
         })
-      }, [overview, query, sort, sortOrder])
+      }, [overview, query, sort, sortOrder, areaFilter])
+
+      const visibleIds = sessions.map((row) => row.id)
+      const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id))
+      const toggleAll = () => {
+        setSelected((previous) => {
+          const next = new Set(previous)
+          if (allVisibleSelected) for (const id of visibleIds) next.delete(id)
+          else for (const id of visibleIds) next.add(id)
+          return next
+        })
+      }
+
+      const areaOptions = ['all', 'tools', 'artifacts', 'loose', 'outside']
+      const sortOptions = areaFilter === 'all'
+        ? [{ key: 'recent' }, { key: 'bytes' }, { key: 'mtime' }, { key: 'artifacts' }, { key: 'name' }]
+        : [{ key: 'areaBytes', labelKey: 'sort.bytes' }, { key: 'recent' }, { key: 'bytes' }, { key: 'mtime' }, { key: 'artifacts' }, { key: 'name' }]
 
       const totals = overview?.totals ?? {}
       const tabs = [
@@ -1839,11 +2134,38 @@ window.__ModuleLoader__.load({
             tab === 'sessions'
               ? h(SortBar, {
                 value: sort, order: sortOrder,
-                options: [{ key: 'recent' }, { key: 'bytes' }, { key: 'mtime' }, { key: 'artifacts' }, { key: 'name' }],
+                options: sortOptions,
                 onChange: (key) => setSort(key),
                 onToggleOrder: () => setSortOrder((v) => v === 'desc' ? 'asc' : 'desc'),
               })
               : null),
+
+          tab === 'sessions' && !detailId
+            ? h('div', { className: 'av-toolbar' },
+              h('div', { className: 'av-sort' },
+                h('div', { className: 'av-segment' }, areaOptions.map((key) => h('button', {
+                  key,
+                  type: 'button',
+                  className: `av-seg${areaFilter === key ? ' on' : ''}`,
+                  onClick: () => {
+                    setAreaFilter(key)
+                    if (key === 'all') {
+                      if (sort === 'areaBytes') setSort('recent')
+                    } else {
+                      setSort('areaBytes')
+                    }
+                  },
+                }, tt(`area.${key}`))))))
+            : null,
+
+          tab === 'sessions' && !detailId && selected.size > 0
+            ? h('div', { className: 'av-bulkbar' },
+              h('span', null, tt('sessions.selected', { n: selected.size, size: fmtBytes(selectedBytes) })),
+              h('span', { style: { flex: 1 } }),
+              h(Btn, { variant: 'ghost', onClick: () => setSelected(new Set()) }, tt('action.clear')),
+              h(Btn, { variant: 'ghost', onClick: cleanToolsSelected }, tt('action.cleanToolsSelected')),
+              h(Btn, { variant: 'danger', onClick: deleteSelected }, tt('action.deleteSelected')))
+            : null,
 
           loading && !overview ? h(Skel, null) : null,
 
@@ -1860,11 +2182,32 @@ window.__ModuleLoader__.load({
               })
               : (sessions.length === 0
                 ? h(Empty, null, loading ? tt('loading') : tt('empty.sessions'))
-                : h('div', { className: 'av-list' },
-                  sessions.map((row) => h(SessionRow, { key: row.id, row, onOpen: setDetailId, onDelete: deleteSession })))))
+                : h('div', null,
+                  h('div', { className: 'av-toolbar av-toolbar-box' },
+                    h('input', {
+                      type: 'checkbox',
+                      className: 'av-check',
+                      checked: allVisibleSelected,
+                      onChange: toggleAll,
+                      disabled: visibleIds.length === 0,
+                      title: tt('detail.selectAll'),
+                    }),
+                    h('button', { type: 'button', className: 'av-box-toggle', onClick: toggleAll },
+                      h('span', { className: 'av-box-title' }, tt('detail.selectAll'))),
+                    h('span', { className: 'av-box-meta' }, `${fmtCount(sessions.length)} ${tt('tab.sessions')}`)),
+                  h('div', { className: 'av-list' },
+                    sessions.map((row) => h(SessionRow, {
+                      key: row.id,
+                      row,
+                      area: areaFilter,
+                      selected: selected.has(row.id),
+                      onToggle: toggle,
+                      onOpen: setDetailId,
+                      onDelete: deleteSession,
+                    }))))))
             : null,
 
-          tab === 'untracked' ? h(UntrackedView, { onToast: toast }) : null,
+          tab === 'untracked' ? h(UntrackedView, { onToast: toast, sessions: overview?.sessions ?? [] }) : null,
           tab === 'storage' ? h(StorageView, { overview, onToast: toast, onChanged: () => loadOverview(false) }) : null,
           tab === 'duplicates' ? h(DuplicatesView, { onToast: toast }) : null,
 

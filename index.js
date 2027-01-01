@@ -5,6 +5,7 @@
 // into versioned artifacts, keeps a small derived index under $DSH_HOME, and
 // serves the panel over same-origin loopback routes.
 import { createHash, randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
 import { createReadStream, existsSync } from 'node:fs'
 import { copyFile, mkdir, readdir, rename, rm, stat, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -59,6 +60,9 @@ const DEFAULTS = {
   // large artifact lands on a nearly-full home volume.
   trashOnSourceDrive: true,
   trashDirName: '.dsh-artifact-vault-trash',
+  // Recycle-bin expiry hint: items older than this are flagged for the user and
+  // can be purged in one action. Nothing is deleted automatically.
+  trashMaxAgeDays: 30,
   // Dependency checkouts and tool caches only: an output folder named out/,
   // dist/ or build/ often holds the deliverables this panel exists to find, so
   // it is walked (and sized) rather than hidden.
@@ -360,17 +364,31 @@ function createVault(ctx, config) {
    * compartment (tools first, then artifacts); without it only the session
    * workspace is touched, never the shared project directory.
    */
-  async function cleanup({ sessionId = '', area = '', all = false } = {}) {
+  async function cleanup({ sessionId = '', area = '', all = false, sessionIds = [], dry = false } = {}) {
     await load()
-    const ids = all || !sessionId
-      ? Object.keys(index.sessions).filter((id) => rootIdOf(id) === id)
-      : [sessionId]
+    const explicit = asList(sessionIds).filter((id) => typeof id === 'string' && id.trim() !== '')
+    const ids = explicit.length > 0
+      ? [...new Set(explicit.map((id) => rootIdOf(id)))]
+      : all || !sessionId
+        ? Object.keys(index.sessions).filter((id) => rootIdOf(id) === id)
+        : [sessionId]
+    return cleanupIds(ids, area, { dry: dry === true })
+  }
+
+  /**
+   * Shared compartment cleanup for an explicit list of session roots: the one
+   * loop `cleanup` and `cleanupAll` both use, so a filtered batch behaves
+   * exactly like the whole-workspace pass.
+   */
+  async function cleanupIds(ids, area = '', { dry = false } = {}) {
     const wanted = safeString(area)
     const seen = new Set()
     let moved = 0
     let bytes = 0
     let skipped = 0
-    for (const id of ids) {
+    let pinnedCount = 0
+    const files = []
+    for (const id of asList(ids)) {
       const entry = index.sessions[id]
       if (!entry) continue
       const workspace = workspaceInfo(entry)
@@ -386,6 +404,16 @@ function createVault(ctx, config) {
         const info = await stat(item.p).catch(() => null)
         if (!info?.isFile()) {
           skipped += 1
+          continue
+        }
+        if (isPinnedPath(item.p)) {
+          pinnedCount += 1
+          continue
+        }
+        if (dry) {
+          files.push({ path: item.p, size: info.size })
+          moved += 1
+          bytes += info.size
           continue
         }
         const trashId = randomUUID()
@@ -410,8 +438,30 @@ function createVault(ctx, config) {
         }
       }
     }
+    if (dry) {
+      files.sort((a, b) => Number(b.size) - Number(a.size))
+      return {
+        dry: true,
+        area: wanted || 'workspace',
+        files: files.slice(0, 50),
+        count: moved,
+        bytes,
+        pinned: pinnedCount,
+      }
+    }
     if (moved > 0) await flushSave()
-    return { moved, bytes, skipped, area: wanted || 'workspace' }
+    return { moved, bytes, skipped, pinned: pinnedCount, area: wanted || 'workspace' }
+  }
+
+  /**
+   * Compartment cleanup over an explicit session selection. An empty
+   * `sessionIds` keeps the old "every session workspace" semantics.
+   */
+  async function cleanupAll({ area = '', sessionIds = [], dry = false } = {}) {
+    await load()
+    const list = asList(sessionIds).filter((id) => typeof id === 'string' && id.trim() !== '')
+    if (list.length === 0) return cleanup({ all: true, area, dry })
+    return cleanupIds([...new Set(list.map((id) => rootIdOf(id)))], area, { dry: dry === true })
   }
 
   /**
@@ -497,6 +547,12 @@ function createVault(ctx, config) {
     let trashed = false
     let trashId = null
     let bytes = 0
+    const pinnedPaths = new Set()
+    for (const member of members) {
+      for (const manual of asList(index.sessions[member]?.manual)) {
+        if (manual?.pinned === true) pinnedPaths.add(manual.key ?? pathKey(manual.p))
+      }
+    }
     if (folder && existsSync(folder)) {
       bytes = await dirSize(folder)
       trashId = randomUUID()
@@ -516,7 +572,32 @@ function createVault(ctx, config) {
     }
     index.ignoredIds = [...new Set([...asList(index.ignoredIds), rootId, ...members])]
     await flushSave()
-    return { ok: true, id: rootId, folder: folder || null, trashed, trashId, bytes }
+    return { ok: true, id: rootId, folder: folder || null, trashed, trashId, bytes, pinnedCount: pinnedPaths.size }
+  }
+
+  /**
+   * Delete several sessions in one request. Each id goes through
+   * `deleteSession` on its own; a refusal (a session still running in DSH, a
+   * missing id) is recorded as a failure and the batch keeps going. `failed`
+   * is the list of `{ id, error }` failures, `results` carries every outcome.
+   */
+  async function deleteSessions({ ids = [] } = {}) {
+    const results = []
+    const failed = []
+    let moved = 0
+    for (const id of asList(ids)) {
+      if (typeof id !== 'string') continue
+      try {
+        const result = await deleteSession({ id })
+        moved += 1
+        results.push({ ok: true, id: result.id, trashed: result.trashed })
+      } catch (error) {
+        const message = error?.message ?? String(error)
+        failed.push({ id, error: message })
+        results.push({ ok: false, id, error: message })
+      }
+    }
+    return { moved, failed, results }
   }
 
   async function load() {
@@ -1056,6 +1137,7 @@ function createVault(ctx, config) {
           conf: write.conf ?? 'high',
           declared: Boolean(write.declared),
           label: write.label,
+          pinned: false,
           sessions: new Set([id]),
         })
       }
@@ -1072,11 +1154,34 @@ function createVault(ctx, config) {
           declared: true,
           label: manual.label,
           manual: true,
+          pinned: Boolean(manual.pinned),
           sessions: new Set([id]),
         })
       }
     }
     return merged
+  }
+
+  /** Path keys pinned by any session's manual (declared) artifact entry. */
+  function pinnedPathSet() {
+    const pinned = new Set()
+    for (const entry of Object.values(index.sessions)) {
+      for (const manual of asList(entry?.manual)) {
+        if (manual?.pinned === true) pinned.add(manual.key ?? pathKey(manual.p))
+      }
+    }
+    return pinned
+  }
+
+  /** True when ANY session's manual entry marks this path as pinned. */
+  function isPinnedPath(abs) {
+    const key = pathKey(abs)
+    for (const entry of Object.values(index.sessions)) {
+      for (const manual of asList(entry?.manual)) {
+        if (manual?.pinned === true && (manual.key ?? pathKey(manual.p)) === key) return true
+      }
+    }
+    return false
   }
 
   function rootsForScan() {
@@ -1219,6 +1324,7 @@ function createVault(ctx, config) {
     const members = membersOf(id)
     const merged = aggregateOf(members)
     const roots = rootsForScan()
+    const pinnedKeys = pinnedPathSet()
     if (fresh) await touchStats([...merged.values()].map((item) => item.p), { force: true })
     else void touchStats([...merged.values()].map((item) => item.p))
 
@@ -1237,6 +1343,8 @@ function createVault(ctx, config) {
       if (item.declared) status.push('declared')
       if (item.manual) status.push('manual')
       if (item.conf === 'low') status.push('inferred')
+      const pinned = pinnedKeys.has(pathKey(item.p))
+      if (pinned) status.push('pinned')
       const version = {
         path: item.p,
         display: displayName(item.p, roots),
@@ -1251,6 +1359,7 @@ function createVault(ctx, config) {
         tool: item.tool,
         conf: item.conf,
         declared: item.declared,
+        pinned,
         label: item.label ?? null,
         writtenBy: [...item.sessions],
         status,
@@ -1423,10 +1532,16 @@ function createVault(ctx, config) {
    * failure leaves the successful ones recyclable instead of losing the batch.
    */
   async function trashMany({ paths = [], sessionId } = {}) {
+    await load()
     const results = []
     let moved = 0
     let bytes = 0
     for (const rawPath of asList(paths).slice(0, 5000)) {
+      const abs = path.resolve(String(rawPath ?? ''))
+      if (isPinnedPath(abs)) {
+        results.push({ path: rawPath, ok: false, error: '已锁定' })
+        continue
+      }
       try {
         const result = await trash({ path: rawPath, sessionId })
         const entry = index.trash.find((item) => item.id === result.id)
@@ -1434,7 +1549,8 @@ function createVault(ctx, config) {
         bytes += Number(entry?.size ?? 0)
         results.push({ path: rawPath, ok: true, id: result.id })
       } catch (error) {
-        results.push({ path: rawPath, ok: false, error: error?.message ?? String(error) })
+        const message = error?.message ?? String(error)
+        results.push({ path: rawPath, ok: false, error: message === '该产物已锁定，请先解除锁定' ? '已锁定' : message })
       }
     }
     return { moved, bytes, failed: results.filter((item) => !item.ok).length, results }
@@ -1534,7 +1650,7 @@ function createVault(ctx, config) {
     }
   }
 
-  async function declare({ sessionId, path: rawPath, label, note }) {
+  async function declare({ sessionId, path: rawPath, label, note, pinned }) {
     await load()
     const sessionEntry = sessionId ? index.sessions[sessionId] : undefined
     const cwd = sessionEntry?.cwd ?? process.cwd()
@@ -1556,6 +1672,8 @@ function createVault(ctx, config) {
       writes: [],
       scannedAt: 0,
     })
+    const existing = asList(entry.manual).find((item) => pathKey(item.p) === pathKey(abs))
+    const pinnedValue = typeof pinned === 'boolean' ? pinned : Boolean(existing?.pinned)
     entry.manual = asList(entry.manual).filter((item) => pathKey(item.p) !== pathKey(abs))
     entry.manual.push({
       p: abs,
@@ -1563,9 +1681,62 @@ function createVault(ctx, config) {
       at: Date.now(),
       label: safeString(label) || undefined,
       note: safeString(note) || undefined,
+      pinned: pinnedValue,
     })
     await flushSave()
     return { ok: true, sessionId: targetId, path: abs }
+  }
+
+  /**
+   * Pin or unpin one artifact path. The flag lives on the session's manual
+   * (declared) entry so every cleanup/recycle path can consult it; a path with
+   * no manual entry yet gets an empty-label one first.
+   */
+  async function setPinned({ sessionId, path: rawPath, pinned }) {
+    await load()
+    const sessionEntry = sessionId ? index.sessions[sessionId] : undefined
+    const cwd = sessionEntry?.cwd ?? process.cwd()
+    const abs = resolveCandidate(rawPath, cwd)
+    if (!abs) throw new Error('invalid path')
+    const key = pathKey(abs)
+    let targetId = sessionId && index.sessions[sessionId] ? sessionId : undefined
+    if (!targetId) {
+      for (const [id, entry] of Object.entries(index.sessions)) {
+        if (asList(entry?.manual).some((item) => (item.key ?? pathKey(item.p)) === key)) {
+          targetId = id
+          break
+        }
+      }
+    }
+    if (!targetId) targetId = rootIdOfForPath(abs)
+    if (!targetId) {
+      for (const [id, entry] of Object.entries(index.sessions)) {
+        const workspace = workspaceInfo(entry)
+        if (workspace && isInside(workspace.folder, abs)) {
+          targetId = id
+          break
+        }
+      }
+    }
+    if (!targetId) throw new Error('no session to attach this artifact to')
+    const entry = index.sessions[targetId] ?? (index.sessions[targetId] = {
+      id: targetId,
+      createdAt: 0,
+      cwd,
+      title: null,
+      manual: [],
+      writes: [],
+      scannedAt: 0,
+    })
+    entry.manual = asList(entry.manual)
+    let manual = entry.manual.find((item) => (item.key ?? pathKey(item.p)) === key)
+    if (!manual) {
+      manual = { p: abs, key, at: Date.now(), label: undefined, note: undefined }
+      entry.manual.push(manual)
+    }
+    manual.pinned = pinned === true
+    await flushSave()
+    return { ok: true, sessionId: targetId, path: abs, pinned: manual.pinned }
   }
 
   function rootIdOfForPath(abs) {
@@ -1574,6 +1745,32 @@ function createVault(ctx, config) {
       if (asList(entry.writes).some((write) => (write.key ?? pathKey(write.p)) === key)) return rootIdOf(id)
     }
     return undefined
+  }
+
+  /**
+   * F3 "open所在文件夹": reveal a managed file in the OS file manager. The
+   * path must stay inside the managed roots (assertManaged) and must exist;
+   * the spawned process is fire-and-forget so the panel never waits on the
+   * OS shell. execFile (never exec) keeps the path out of any shell.
+   */
+  async function revealPath(rawPath) {
+    const abs = path.resolve(String(rawPath ?? ''))
+    await assertManaged(abs)
+    const info = await stat(abs).catch(() => undefined)
+    if (!info) throw new Error('path does not exist')
+    let child
+    if (process.platform === 'win32') {
+      child = execFile('explorer.exe', [`/select,${abs}`], { windowsHide: true })
+    } else if (process.platform === 'darwin') {
+      child = execFile('open', ['-R', abs], { windowsHide: true })
+    } else {
+      child = execFile('xdg-open', [path.dirname(abs)], { windowsHide: true })
+    }
+    // Fire-and-forget: swallow spawn errors (missing binary is not a panel
+    // error) and never let the child hold the event loop open.
+    child.on('error', () => {})
+    child.unref?.()
+    return { ok: true, path: abs }
   }
 
   /**
@@ -1708,10 +1905,12 @@ function createVault(ctx, config) {
    * can render it distinctly.
    */
   async function trash({ path: rawPath, sessionId, kind } = {}) {
+    await load()
     const abs = path.resolve(String(rawPath ?? ''))
     if (!abs) throw new Error('invalid path')
     await assertManaged(abs)
     if (isInside(trashDir, abs) || isTrashStaging(abs)) throw new Error('already in the recycle bin')
+    if (isPinnedPath(abs)) throw new Error('该产物已锁定，请先解除锁定')
     const info = await stat(abs).catch(() => undefined)
     if (!info) throw new Error('path does not exist')
     // Never let a user trash the session workspace root itself by accident:
@@ -1739,8 +1938,16 @@ function createVault(ctx, config) {
   /**
    * Recycle-bin listing used by the dedicated route. Each item carries its
    * real size and staged location; a missing staged file is marked so the UI
-   * can show it instead of crashing the whole panel.
+   * can show it instead of crashing the whole panel. Every item is also flagged
+   * `stale` when its recycling time is older than `trashMaxAgeDays`, and the
+   * payload summarises those entries so the UI can offer a bulk purge.
    */
+  const trashMaxAgeDays = () => {
+    const value = Number(settings.trashMaxAgeDays ?? DEFAULTS.trashMaxAgeDays)
+    return Number.isFinite(value) && value >= 0 ? value : DEFAULTS.trashMaxAgeDays
+  }
+  const trashStaleBefore = () => Date.now() - trashMaxAgeDays() * 86400000
+
   async function listTrash({ sort = 'at', order = 'desc' } = {}) {
     await load()
     if (
@@ -1751,6 +1958,7 @@ function createVault(ctx, config) {
     ) {
       return trashCache.payload
     }
+    const before = trashStaleBefore()
     const roots = rootsForScan()
     const items = []
     for (const item of index.trash) {
@@ -1758,6 +1966,8 @@ function createVault(ctx, config) {
       let present = false
       let actualSize = 0
       let mtime = 0
+      const at = Number(item.at ?? 0)
+      const stale = at < before
       try {
         const st = await stat(staged)
         present = true
@@ -1775,7 +1985,8 @@ function createVault(ctx, config) {
         display: displayName(item.p, roots),
         size: present ? actualSize : Number(item.size ?? 0),
         mtimeMs: mtime || Number(item.mtimeMs ?? 0),
-        at: Number(item.at ?? 0),
+        at,
+        stale,
         sessionId: item.sessionId ?? null,
         area: item.area ?? null,
         reason: item.reason ?? null,
@@ -1797,6 +2008,12 @@ function createVault(ctx, config) {
         bytes: items.reduce((sum, item) => sum + Number(item.size ?? 0), 0),
         files: items.filter((item) => item.kind === 'file').length,
         folders: items.filter((item) => item.kind === 'folder').length,
+      },
+      stale: {
+        count: items.filter((item) => item.stale).length,
+        bytes: items.filter((item) => item.stale).reduce((sum, item) => sum + Number(item.size ?? 0), 0),
+        before,
+        days: trashMaxAgeDays(),
       },
     }
     // Cache a deep copy so later mutations of the returned object cannot
@@ -1839,6 +2056,26 @@ function createVault(ctx, config) {
     }
     await flushSave()
     return { ok: true, remaining: index.trash.length }
+  }
+
+  /**
+   * Bulk-purge every recycle-bin entry older than `trashMaxAgeDays`. This is
+   * strictly opt-in: the listing only flags stale items, nothing is deleted on
+   * a timer. Reuses the single-entry `purge` so the staged bytes are removed and
+   * the manifest stays consistent.
+   */
+  async function purgeStale() {
+    await load()
+    const before = trashStaleBefore()
+    let purged = 0
+    let freed = 0
+    for (const entry of index.trash) {
+      if (Number(entry.at ?? 0) >= before) continue
+      freed += Number(entry.size ?? 0)
+      await purge({ id: entry.id })
+      purged += 1
+    }
+    return { ok: true, purged, freed }
   }
 
   async function downloadPath(rawPath) {
@@ -2057,11 +2294,11 @@ function createVault(ctx, config) {
 
   Object.assign(service, {
     load, save, flushSave, scanNow, overview, sessionDetail, untracked, duplicates,
-    declare, trash, trashMany, restore, purge, downloadPath, refreshAll, corpus, rootsForScan,
+    declare, setPinned, revealPath, trash, trashMany, restore, purge, downloadPath, refreshAll, corpus, rootsForScan,
     isIgnoredPath, settings, dataDir, indexFile, trashDir, statOf,
-    listTrash, dirSize, cDriveUsage, cDriveClean,
+    listTrash, purgeStale, dirSize, cDriveUsage, cDriveClean,
     // per-session workspaces
-    adoptAgent, adopt, cleanup, reconcileDeleted, deleteSession, workspaceInfo, ensureSessionFolder,
+    adoptAgent, adopt, cleanup, cleanupAll, reconcileDeleted, deleteSession, deleteSessions, workspaceInfo, ensureSessionFolder,
     folderOf, workspaceRule: WORKSPACE_RULE,
   })
   return service
@@ -2194,7 +2431,37 @@ function makeRoutes(ctx, service) {
             path: body.path,
             label: typeof body.label === 'string' ? body.label : undefined,
             note: typeof body.note === 'string' ? body.note : undefined,
+            pinned: typeof body.pinned === 'boolean' ? body.pinned : undefined,
           }))
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: `${ROUTE_BASE}/reveal`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          const body = await readBody(req)
+          if (typeof body.path !== 'string' || body.path.trim() === '') throw new Error('path is required')
+          writeJson(res, 200, await service.revealPath(body.path))
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: `${ROUTE_BASE}/claim`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          const body = await readBody(req)
+          if (typeof body.path !== 'string' || body.path.trim() === '') throw new Error('path is required')
+          if (typeof body.sessionId !== 'string' || body.sessionId.trim() === '') throw new Error('sessionId is required')
+          writeJson(res, 200, await service.declare({ sessionId: body.sessionId, path: body.path, label: undefined }))
         } catch (error) {
           fail(res, error)
         }
@@ -2304,6 +2571,19 @@ function makeRoutes(ctx, service) {
     },
     {
       kind: 'exact',
+      path: `${ROUTE_BASE}/purge-stale`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          // No body: the cutoff comes from the vault's own trashMaxAgeDays.
+          writeJson(res, 200, await service.purgeStale())
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
       path: `${ROUTE_BASE}/refresh`,
       handler: async (req, res) => {
         if (!guard(req, res, 'POST')) return
@@ -2366,6 +2646,70 @@ function makeRoutes(ctx, service) {
             sessionId: typeof body.sessionId === 'string' ? body.sessionId : '',
             area,
             all: body.all === true,
+            sessionIds: asList(body.sessionIds).filter((x) => typeof x === 'string'),
+            dry: body.dry === true,
+          }))
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: `${ROUTE_BASE}/cleanup-preview`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          const body = await readBody(req)
+          const area = typeof body.area === 'string' ? body.area : ''
+          if (area !== '' && !['tools', 'artifacts', 'loose'].includes(area)) {
+            throw new Error('area must be tools, artifacts or loose')
+          }
+          writeJson(res, 200, await service.cleanup({
+            sessionId: typeof body.sessionId === 'string' ? body.sessionId : '',
+            area,
+            all: body.all === true,
+            sessionIds: asList(body.sessionIds).filter((x) => typeof x === 'string'),
+            dry: true,
+          }))
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: `${ROUTE_BASE}/pin`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          const body = await readBody(req)
+          if (typeof body.path !== 'string' || body.path.trim() === '') throw new Error('path is required')
+          writeJson(res, 200, await service.setPinned({
+            sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+            path: body.path,
+            pinned: body.pinned === true,
+          }))
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: `${ROUTE_BASE}/cleanup-many`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          const body = await readBody(req)
+          const area = typeof body.area === 'string' ? body.area : ''
+          if (area !== '' && !['tools', 'artifacts', 'loose'].includes(area)) {
+            throw new Error('area must be tools, artifacts or loose')
+          }
+          writeJson(res, 200, await service.cleanupAll({
+            sessionIds: asList(body.sessionIds).filter((x) => typeof x === 'string'),
+            area,
+            dry: body.dry === true,
           }))
         } catch (error) {
           fail(res, error)
@@ -2380,6 +2724,24 @@ function makeRoutes(ctx, service) {
         try {
           const body = await readBody(req)
           writeJson(res, 200, await service.deleteSession({ id: typeof body.id === 'string' ? body.id : '' }))
+        } catch (error) {
+          fail(res, error)
+        }
+      },
+    },
+    {
+      kind: 'exact',
+      path: `${ROUTE_BASE}/session-delete-many`,
+      handler: async (req, res) => {
+        if (!guard(req, res, 'POST')) return
+        try {
+          const body = await readBody(req)
+          const ids = asList(body.ids).filter((x) => typeof x === 'string')
+          if (ids.length === 0) {
+            writeJson(res, 200, { moved: 0 })
+            return
+          }
+          writeJson(res, 200, await service.deleteSessions({ ids }))
         } catch (error) {
           fail(res, error)
         }
@@ -2437,6 +2799,7 @@ function registerTool(ctx, service) {
           path: { type: 'string', description: 'Absolute path, or a path relative to the session workspace.' },
           label: { type: 'string', description: 'Short human label shown in the panel, e.g. "客户版方案".' },
           note: { type: 'string', description: 'Optional note about this artifact.' },
+          pinned: { type: 'boolean', description: 'Pin this artifact so cleanup and recycle actions skip it.' },
         },
         required: ['path'],
         additionalProperties: false,
@@ -2462,6 +2825,7 @@ function registerTool(ctx, service) {
           path: String(args?.path ?? ''),
           label: typeof args?.label === 'string' ? args.label : undefined,
           note: typeof args?.note === 'string' ? args.note : undefined,
+          pinned: typeof args?.pinned === 'boolean' ? args.pinned : undefined,
         })
         return { ok: result.ok, path: result.path, sessionId: result.sessionId }
       },

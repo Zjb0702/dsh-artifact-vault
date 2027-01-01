@@ -2,14 +2,14 @@
 // listing with sorting, and C-drive usage/cleanup (with a fake ~/.dsh).
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, writeFile, rm, stat, readdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm, stat, readdir } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const { __internals } = await import(pathToFileURL(path.join(here, '..', 'index.js')).href)
-const { createVault } = __internals
+const { createVault, makeRoutes, ROUTE_BASE } = __internals
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'artifact-vault-features-'))
 const home = path.join(root, 'home')
@@ -373,6 +373,316 @@ assert.equal(benchCold.totals.count, 304, 'cold listing includes all recycled en
 assert.equal(benchHot.totals.count, 304, 'hot listing returns the cached entries')
 assert.ok(benchHotMs < benchColdMs || benchHotMs === 0, `hot listing is faster (cold=${benchColdMs.toFixed(3)}ms hot=${benchHotMs.toFixed(3)}ms)`)
 console.log(`listTrash 300-file benchmark: cold=${benchColdMs.toFixed(3)}ms hot=${benchHotMs.toFixed(3)}ms`)
+
+// --- F5 pinned artifacts + F7 cleanup dry-run preview ----------------------
+const work5 = path.join(root, 'work5')
+const home5 = path.join(root, 'home5')
+await mkdir(work5, { recursive: true })
+await mkdir(home5, { recursive: true })
+const pinId = 'session-pin'
+const pinHeader = { version: 1, id: pinId, createdAt: T0, cwd: work5, isSeeded: false }
+const pinRecords = [{ header: pinHeader, live: false, persisted: true }]
+const ctx5 = {
+  logger: { warn() {} },
+  get(key) {
+    if (key === 'sessionQuery') return {
+      listSessions: async () => pinRecords,
+      readSession: async (id) => (id === pinId
+        ? { session: pinHeader, inheritedEventCount: 0, events: [{ type: 'turn/start', data: { turn: 1 }, time: T0 }] }
+        : undefined),
+      readTitle: async () => undefined,
+    }
+    if (key === 'sessionPersistence') return { list: async () => [], stat: async () => undefined }
+    if (key === 'sessions') return { list: () => [], get: () => undefined }
+    if (key === 'tools') return null
+    return undefined
+  },
+}
+const vault5 = createVault(ctx5, { dshHome: home5, roots: [work5], autoScan: false })
+await vault5.load()
+await vault5.scanNow({ force: true, max: 5 })
+const pinDetail = await vault5.sessionDetail(pinId)
+const pinFolder = pinDetail?.session?.folder
+assert.ok(pinFolder, 'the pinned test session has a workspace folder')
+const pinTools = path.join(pinFolder, 'tools')
+await mkdir(pinTools, { recursive: true })
+const pinFiles = []
+for (let i = 0; i < 60; i += 1) {
+  const file = path.join(pinTools, `tool-${String(i).padStart(2, '0')}.txt`)
+  await writeFile(file, 'x'.repeat(i + 1))
+  pinFiles.push(file)
+  await vault5.declare({ sessionId: pinId, path: file })
+}
+const pinnedFile = pinFiles[0]
+const pinRes = await vault5.setPinned({ sessionId: pinId, path: pinnedFile, pinned: true })
+assert.equal(pinRes.pinned, true, 'setPinned stores the pin')
+const pinnedDetail = await vault5.sessionDetail(pinId)
+const pinnedVersion = pinnedDetail.groups.flatMap((group) => group.versions).find((version) => version.path === pinnedFile)
+assert.equal(pinnedVersion.pinned, true, 'sessionDetail marks the pinned version')
+assert.equal(pinnedVersion.status.includes('pinned'), true, 'sessionDetail adds the pinned status')
+
+// (b) trash refuses a pinned file, and trash-many reports it per item
+await assert.rejects(() => vault5.trash({ path: pinnedFile }), /该产物已锁定，请先解除锁定/, 'trash refuses a pinned artifact')
+const pinnedMany = await vault5.trashMany({ paths: [pinnedFile] })
+assert.equal(pinnedMany.results[0].ok, false, 'trash-many fails the pinned item')
+assert.equal(pinnedMany.results[0].error, '已锁定', 'trash-many labels the pinned item as locked')
+assert.equal(existsSync(pinnedFile), true, 'the pinned file stays on disk')
+
+// (c) dry-run preview moves nothing, caps files at 50 and reports the true count
+const dry = await vault5.cleanup({ sessionId: pinId, area: 'tools', dry: true })
+assert.equal(dry.dry, true, 'dry-run preview is flagged as dry')
+assert.equal(dry.count, 59, 'dry-run count excludes the pinned artifact')
+assert.equal(dry.pinned, 1, 'dry-run reports pinned artifacts separately')
+assert.ok(dry.bytes > 0, 'dry-run reports the bytes to move')
+assert.equal(dry.files.length, 50, 'dry-run lists at most 50 files')
+for (let i = 1; i < dry.files.length; i += 1) {
+  assert.ok(dry.files[i - 1].size >= dry.files[i].size, 'dry-run files are sorted by size descending')
+}
+assert.equal(pinFiles.every((file) => existsSync(file)), true, 'dry-run moves no files')
+
+// (a) cleanup skips the pinned artifact and counts it
+const cleanedPinned = await vault5.cleanup({ sessionId: pinId, area: 'tools' })
+assert.equal(cleanedPinned.pinned, 1, 'cleanup reports the skipped pinned artifact')
+assert.equal(cleanedPinned.moved, 59, 'cleanup moves the unpinned artifacts')
+assert.equal(existsSync(pinnedFile), true, 'cleanup skips the pinned artifact')
+assert.equal(pinFiles.slice(1).some((file) => existsSync(file)), false, 'unpinned tools are moved')
+
+// unpinning makes the artifact cleanable again
+await vault5.setPinned({ sessionId: pinId, path: pinnedFile, pinned: false })
+const cleanedUnpinned = await vault5.cleanup({ sessionId: pinId, area: 'tools' })
+assert.equal(cleanedUnpinned.pinned, 0, 'the unpinned artifact no longer counts as pinned')
+assert.equal(cleanedUnpinned.moved, 1, 'an unpinned artifact is cleaned')
+assert.equal(existsSync(pinnedFile), false, 'the unpinned artifact leaves its path')
+
+// deleteSession is not blocked by pins but reports pinnedCount
+const keepPinned = path.join(pinFolder, 'artifacts', 'keep.txt')
+await writeFile(keepPinned, 'keep')
+await vault5.declare({ sessionId: pinId, path: keepPinned, pinned: true })
+const deletedPinned = await vault5.deleteSession({ id: pinId })
+assert.equal(deletedPinned.ok, true, 'deleteSession still removes a session with pinned artifacts')
+assert.equal(deletedPinned.pinnedCount, 1, 'deleteSession reports how many pinned artifacts it carried away')
+
+// --- F1 batch session delete + scoped selection cleanup --------------------
+// Three sessions (one still live) share a project root: the two closed ones
+// must leave together, the live one must be skipped rather than aborting the
+// batch, and a scoped cleanup must only touch the session it names.
+const work6 = path.join(root, 'work6')
+const home6 = path.join(root, 'home6')
+await mkdir(work6, { recursive: true })
+await mkdir(home6, { recursive: true })
+const batchA = 'session-batch-a'
+const batchB = 'session-batch-b'
+const batchLive = 'session-batch-live'
+const batchIds = [batchA, batchB, batchLive]
+const batchHeaders = new Map(batchIds.map((id) => [id, { version: 1, id, createdAt: T0, cwd: work6, isSeeded: false }]))
+const batchRecords = batchIds.map((id) => ({ header: batchHeaders.get(id), live: id === batchLive, persisted: true }))
+const batchLiveSet = new Set([batchLive])
+const ctx6 = {
+  logger: { warn() {} },
+  get(key) {
+    if (key === 'sessionQuery') return {
+      listSessions: async () => batchRecords,
+      readSession: async (id) => (batchHeaders.has(id)
+        ? { session: batchHeaders.get(id), inheritedEventCount: 0, events: [{ type: 'turn/start', data: { turn: 1 }, time: T0 }] }
+        : undefined),
+      readTitle: async () => undefined,
+    }
+    if (key === 'sessionPersistence') return { list: async () => [], stat: async () => undefined }
+    if (key === 'sessions') return { list: () => [...batchLiveSet].map((id) => ({ id })), get: (id) => (batchLiveSet.has(id) ? { id } : undefined) }
+    if (key === 'tools') return null
+    return undefined
+  },
+}
+const vault6 = createVault(ctx6, { dshHome: home6, roots: [work6], autoScan: false })
+await vault6.load()
+await vault6.scanNow({ force: true, max: 5 })
+await vault6.adopt({ all: true })
+const batchFolders = {}
+for (const id of batchIds) {
+  const detail = await vault6.sessionDetail(id)
+  batchFolders[id] = detail?.session?.folder
+  assert.ok(batchFolders[id], `session ${id} has a workspace folder`)
+}
+
+// One tool script and one artifact per closed session, declared explicitly.
+const seedArea = async (id, area, name) => {
+  const file = path.join(batchFolders[id], area, name)
+  await writeFile(file, `${id}-${area}`)
+  await vault6.declare({ sessionId: id, path: file })
+  return file
+}
+const aTool = await seedArea(batchA, 'tools', 'a-tool.txt')
+const aArtifact = await seedArea(batchA, 'artifacts', 'a-artifact.txt')
+const bTool = await seedArea(batchB, 'tools', 'b-tool.txt')
+const bArtifact = await seedArea(batchB, 'artifacts', 'b-artifact.txt')
+
+// (b) A scoped cleanup only touches the named session's tools compartment.
+const scoped = await vault6.cleanupAll({ area: 'tools', sessionIds: [batchA] })
+assert.equal(scoped.moved, 1, 'cleanupAll moves only the named session\'s tool scripts')
+assert.equal(existsSync(aTool), false, 'the selected session\'s tool script is recycled')
+assert.equal(existsSync(aArtifact), true, 'the selected session\'s artifacts survive area=tools')
+assert.equal(existsSync(bTool), true, 'another session\'s tool script is untouched')
+assert.equal(existsSync(bArtifact), true, 'another session\'s artifacts are untouched')
+
+// An empty selection keeps the old whole-workspace semantics.
+const scopedAll = await vault6.cleanupAll({ area: 'tools', sessionIds: [] })
+assert.equal(scopedAll.area, 'tools', 'an empty selection falls back to the whole-workspace pass')
+assert.equal(existsSync(bTool), false, 'the fallback pass cleans every session workspace')
+
+// (a) The batch delete skips the live session and keeps its folder.
+const batchDelete = await vault6.deleteSessions({ ids: batchIds })
+assert.equal(batchDelete.moved, 2, 'deleteSessions removes the two closed sessions')
+assert.equal(Array.isArray(batchDelete.failed), true, 'failed carries the per-session failures')
+assert.equal(batchDelete.failed.length, 1, 'exactly one session is reported as failed')
+assert.equal(batchDelete.failed[0].id, batchLive, 'the live session is the failure')
+assert.match(batchDelete.failed[0].error, /仍在 DSH 中运行/, 'the failure carries deleteSession\'s refusal')
+assert.equal(batchDelete.results.length, 3, 'results carries every requested id')
+assert.equal(batchDelete.results.filter((item) => item.ok).length, 2, 'two results are successes')
+assert.equal(batchDelete.results.some((item) => item.ok === false && item.id === batchLive), true, 'the live id is a failed result')
+assert.equal(existsSync(batchFolders[batchA]), false, 'the first deleted folder is staged')
+assert.equal(existsSync(batchFolders[batchB]), false, 'the second deleted folder is staged')
+assert.equal(existsSync(batchFolders[batchLive]), true, 'the live session folder stays on disk')
+const batchTrash = await vault6.listTrash({})
+const stagedIds = batchTrash.items.filter((item) => item.reason === 'session-removed').map((item) => item.sessionId)
+assert.equal(stagedIds.includes(batchA) && stagedIds.includes(batchB), true, 'both deleted folders reached the recycle bin')
+assert.equal(stagedIds.includes(batchLive), false, 'the live session is never staged')
+const batchOverview = await vault6.overview()
+assert.equal(batchOverview.sessions.some((row) => row.id === batchA), false, 'a deleted session leaves the panel')
+assert.equal(batchOverview.sessions.some((row) => row.id === batchLive), true, 'the live session stays in the panel')
+assert.equal((await vault6.deleteSessions({ ids: [] })).moved, 0, 'an empty batch moves nothing')
+
+// Both batch routes exist, sit behind the same guard, and an empty id list is
+// answered without touching the service.
+const bulkRoutes = makeRoutes({ connection: { requestRejection: () => undefined } }, vault6)
+const deleteManyRoute = bulkRoutes.find((route) => route.path === `${ROUTE_BASE}/session-delete-many`)
+assert.ok(deleteManyRoute, 'a /session-delete-many route must be registered')
+const cleanupManyRoute = bulkRoutes.find((route) => route.path === `${ROUTE_BASE}/cleanup-many`)
+assert.ok(cleanupManyRoute, 'a /cleanup-many route must be registered')
+const routeRes = () => ({
+  status: null,
+  body: '',
+  writeHead(status) { this.status = status; return this },
+  end(body) { this.body = body ?? ''; return this },
+})
+const callPost = async (route, body) => {
+  const res = routeRes()
+  await route.handler({
+    method: 'POST',
+    url: route.path,
+    socket: { remoteAddress: '127.0.0.1' },
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) },
+  }, res)
+  return res
+}
+const emptyBatch = await callPost(deleteManyRoute, { ids: [] })
+assert.equal(emptyBatch.status, 200, 'an empty session-delete-many is admitted')
+assert.equal(JSON.parse(emptyBatch.body).moved, 0, 'an empty id list short-circuits with moved:0')
+const badArea = await callPost(cleanupManyRoute, { sessionIds: [batchLive], area: 'bogus' })
+assert.equal(badArea.status, 400, 'cleanup-many rejects an unknown area')
+
+// Let any pending debounced save timers flush before removing the fake home.
+await new Promise((resolve) => setTimeout(resolve, 500))
+// --- F3 reveal + F6 claim --------------------------------------------------
+// (a) A path outside the managed roots must never be revealed.
+const outsideFile = path.join(root, 'outside-secret.txt')
+await writeFile(outsideFile, 'not-managed')
+await assert.rejects(() => vault.revealPath(outsideFile), /outside the managed roots/)
+await assert.rejects(() => vault.revealPath(path.join(work, 'reveal-missing.txt')), /path does not exist/)
+
+// (b) An existing managed file resolves to {ok:true} quickly. On Windows the
+// fire-and-forget explorer.exe spawn is not asserted — only that the promise
+// settles within 2s.
+const revealFile = path.join(work, 'reveal-me.txt')
+await writeFile(revealFile, 'reveal me')
+const revealed = await Promise.race([
+  vault.revealPath(revealFile),
+  new Promise((resolve) => { const timer = setTimeout(() => resolve(null), 2000); if (typeof timer?.unref === 'function') timer.unref() }),
+])
+assert.ok(revealed, 'revealPath must settle within 2s')
+assert.equal(revealed.ok, true)
+assert.equal(revealed.path, path.resolve(revealFile))
+
+// (c) POST /claim attributes an untracked file to a session: the handler
+// admits the request and the session's manual list carries the path.
+const claimRoutes = makeRoutes({ connection: { requestRejection: () => undefined } }, vault)
+const claimRoute = claimRoutes.find((route) => route.path === `${ROUTE_BASE}/claim`)
+assert.ok(claimRoute, 'a /claim route must be registered')
+const fakeRes = () => ({
+  status: null,
+  body: '',
+  writeHead(status) { this.status = status; return this },
+  end(body) { this.body = body ?? ''; return this },
+})
+const callClaim = async (body) => {
+  const res = fakeRes()
+  await claimRoute.handler({
+    method: 'POST',
+    url: `${ROUTE_BASE}/claim`,
+    socket: { remoteAddress: '127.0.0.1' },
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) },
+  }, res)
+  return res
+}
+
+const claimFile = path.join(work, 'claimed-by-test.txt')
+await writeFile(claimFile, 'claim me')
+const claimRes = await callClaim({ path: claimFile, sessionId: header.id })
+assert.equal(claimRes.status, 200, 'claim with path+sessionId returns HTTP 200')
+const claimBody = JSON.parse(claimRes.body)
+assert.equal(claimBody.ok, true)
+const indexOnDisk = JSON.parse(await readFile(vault.indexFile, 'utf8'))
+const manual = indexOnDisk.sessions[header.id]?.manual ?? []
+const norm = (value) => String(value).replace(/\\/g, '/').toLowerCase()
+assert.ok(manual.some((item) => norm(item.p) === norm(claimFile)), 'the claimed file lands in the session manual list')
+
+const badRes = await callClaim({ path: claimFile })
+assert.equal(badRes.status, 400, 'claim without sessionId is rejected')
+assert.match(badRes.body, /sessionId is required/)
+
+// --- recycle-bin expiry: stale entries are flagged, purging is explicit ---
+const expireWork = path.join(root, 'expire-work')
+const expireHome = path.join(root, 'expire-home')
+await mkdir(expireWork, { recursive: true })
+await mkdir(expireHome, { recursive: true })
+const expireCtx = {
+  logger: { warn() {} },
+  get() { return undefined },
+}
+const expireVault = createVault(expireCtx, { dshHome: expireHome, roots: [expireWork], autoScan: false })
+await expireVault.load()
+const expireA = path.join(expireWork, 'expire-a.txt')
+const expireB = path.join(expireWork, 'expire-b.txt')
+await writeFile(expireA, 'aaaaaaa')
+await writeFile(expireB, 'bbbbbbb')
+const expiredTrash = await expireVault.trash({ path: expireA })
+await expireVault.trash({ path: expireB })
+
+// The vault keeps its manifest private, so age one entry exactly the way
+// flushSave() persists it and reload through a fresh instance (load is memoized).
+const expireIndexFile = expireVault.indexFile
+const expireManifest = JSON.parse(await readFile(expireIndexFile, 'utf8'))
+const expiredEntry = expireManifest.trash.find((item) => item.id === expiredTrash.id)
+assert.ok(expiredEntry, 'the recycled file is in the persisted manifest')
+expiredEntry.at = Date.now() - 40 * 86400000
+expireManifest.updatedAt = Date.now()
+await writeFile(expireIndexFile, JSON.stringify(expireManifest))
+
+const reloaded = createVault(expireCtx, { dshHome: expireHome, roots: [expireWork], autoScan: false })
+await reloaded.load()
+const expireList = await reloaded.listTrash({})
+assert.equal(expireList.stale.count, 1, 'one recycled file is past the 30-day cutoff')
+assert.equal(expireList.stale.days, 30, 'stale.days forwards trashMaxAgeDays')
+assert.equal(expireList.items.find((item) => item.id === expiredTrash.id).stale, true, 'the aged entry is flagged stale')
+assert.equal(expireList.items.some((item) => item.stale && item.id !== expiredTrash.id), false, 'the fresh entry is not flagged')
+
+const expireResult = await reloaded.purgeStale()
+assert.equal(expireResult.ok, true)
+assert.equal(expireResult.purged, 1, 'purgeStale removes only the expired entry')
+assert.equal(expireResult.freed, 'aaaaaaa'.length, 'freed sums the expired entry sizes')
+const expireRemaining = await reloaded.listTrash({})
+assert.equal(expireRemaining.stale.count, 0, 'nothing is stale after the purge')
+assert.equal(expireRemaining.items.length, 1, 'the fresh entry stays in the recycle bin')
+assert.notEqual(expireRemaining.items[0].id, expiredTrash.id)
 
 await rm(root, { recursive: true, force: true })
 console.log('feature smoke test passed: folder trash, sorted recycle bin, restore folder, C-drive usage plan, safe cache cleanup')
