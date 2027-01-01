@@ -190,4 +190,10 @@ assert.ok(/purge-stale/.test(source), 'the storage view must call the /purge-sta
 assert.ok(/trash\.stale/.test(source), 'expired items must render the trash.stale pill')
 assert.ok(/action\.purgeStale/.test(source), 'the purge-expired button must use action.purgeStale')
 
+// --- UI interaction fixes ---------------------------------------------------
+assert.ok(/event\.target !== event\.currentTarget/.test(source), 'SessionRow keydown must ignore bubbled key events from row children')
+assert.ok(/batchBusy/.test(source), 'PanelPage bulk actions must guard against double clicks with batchBusy')
+assert.ok(/previewCleanup\(\{ sessionIds: ids, area: 'tools' \}/.test(source), 'bulk tool-script cleanup must preview via previewCleanup')
+assert.ok(/confirm\.skippedLive/.test(source), 'bulk delete confirmation must mention running sessions that will be skipped')
+
 console.log('client smoke test passed: loader handshake, inject, settings seat, locale, styles, flat artifact list + batch delete')

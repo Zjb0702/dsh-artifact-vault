@@ -176,7 +176,8 @@ window.__ModuleLoader__.load({
         'action.selectSession': '选择会话',
         'action.deleteSelected': '删除所选会话',
         'action.cleanToolsSelected': '清理所选的工具脚本',
-        'confirm.deleteSelected': '删除所选的 {n} 个会话？它们的工作区文件夹将整体移入回收站，进行中的会话会被跳过。',
+        'confirm.deleteSelected': '删除所选的 {n} 个会话{skipped}？它们的工作区文件夹将整体移入回收站。',
+        'confirm.skippedLive': '（其中 {k} 个进行中将被跳过）',
         'confirm.cleanToolsSelected': '把所选 {n} 个会话的工具脚本移入回收站？',
         'action.sessionDeletedMany': '已删除 {n} 个会话，{failed} 个跳过',
         'sessions.selected': '已选 {n} 个会话 · 共 {size}',
@@ -352,7 +353,8 @@ window.__ModuleLoader__.load({
         'action.selectSession': 'Select sessions',
         'action.deleteSelected': 'Delete selected sessions',
         'action.cleanToolsSelected': 'Clean tool scripts of selected',
-        'confirm.deleteSelected': 'Delete {n} selected sessions? Their workspace folders move to the recycle bin as one unit; running sessions are skipped.',
+        'confirm.deleteSelected': 'Delete {n} selected sessions{skipped}? Their workspace folders move to the recycle bin as one unit.',
+        'confirm.skippedLive': ', {k} of them running and skipped',
         'confirm.cleanToolsSelected': 'Move the tool scripts of {n} selected sessions to the recycle bin?',
         'action.sessionDeletedMany': 'Deleted {n} sessions, {failed} skipped',
         'sessions.selected': '{n} selected · {size} total',
@@ -789,7 +791,7 @@ window.__ModuleLoader__.load({
     }
 
     // ------------------------------------------------------------ session row
-    function SessionRow({ row, onOpen, onDelete, selected = false, onToggle, area = 'all' }) {
+    function SessionRow({ row, onOpen, onDelete, selected = false, onToggle, area = 'all', busy = false }) {
       const tt = useLocaleText()
       const title = row.title || tt('session.unnamed')
       const pills = []
@@ -802,6 +804,7 @@ window.__ModuleLoader__.load({
         className: 'av-row', role: 'button', tabIndex: 0,
         onClick: () => onOpen(row.id),
         onKeyDown: (event) => {
+          if (event.target !== event.currentTarget) return
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
             onOpen(row.id)
@@ -838,7 +841,7 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'av-btn ghost danger',
               style: { marginLeft: 10 },
-              disabled: row.live,
+              disabled: busy || row.live,
               title: row.live ? tt('error.sessionLive') : tt('action.deleteSession'),
               onClick: (event) => {
                 event.stopPropagation()
@@ -1296,6 +1299,8 @@ window.__ModuleLoader__.load({
         try {
           setData(await request('untracked'))
           setSelected(new Set())
+          setClaimTarget(null)
+          setClaimSessionId('')
         } catch (caught) {
           setError(caught.message)
         } finally {
@@ -1794,12 +1799,12 @@ window.__ModuleLoader__.load({
                 onToggleOrder: () => setTrashOrder((v) => v === 'desc' ? 'asc' : 'desc'),
               }),
               (trash?.stale?.count > 0) ? h(Btn, {
-                variant: 'ghost danger',
+                variant: 'ghost',
                 onClick: purgeStale,
-              }, tt('action.purgeStale', {
+              }, `🧹 ${tt('action.purgeStale', {
                 n: trash.stale.days ?? 30,
                 size: fmtBytes(trash.stale.bytes ?? 0),
-              })) : null,
+              })}`) : null,
               (trashItems.length > 0) ? h(Btn, { variant: 'ghost danger', onClick: purgeAll }, tt('action.purgeAll')) : null)),
           trashError ? h('div', { className: 'av-err' }, h('span', null, trashError), h(Btn, { variant: 'ghost', onClick: loadTrash }, tt('retry'))) : null,
           trash === null ? h(Skel, null) : null,
@@ -1902,6 +1907,7 @@ window.__ModuleLoader__.load({
       const [sortOrder, setSortOrder] = useState('desc')
       const [areaFilter, setAreaFilter] = useState('all')
       const [selected, setSelected] = useState(() => new Set())
+      const [batchBusy, setBatchBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [detailId, setDetailId] = useState(vault.sessionId ?? null)
       const noticeTimer = useRef(null)
@@ -1945,6 +1951,7 @@ window.__ModuleLoader__.load({
           n: row.artifacts ?? 0,
           size: fmtBytes(row.bytes ?? 0),
         }))) return
+        setBatchBusy(true)
         try {
           await request('session-delete', { method: 'POST', body: { id: row.id } })
           toast(tt('action.sessionDeleted'))
@@ -1958,6 +1965,8 @@ window.__ModuleLoader__.load({
           await loadOverview(false)
         } catch (caught) {
           toast(`${tt('error.prefix')}: ${caught.message}`)
+        } finally {
+          setBatchBusy(false)
         }
       }, [detailId, loadOverview, toast, tt])
 
@@ -1982,7 +1991,9 @@ window.__ModuleLoader__.load({
       const cleanToolsSelected = useCallback(async () => {
         const ids = [...selected]
         if (ids.length === 0) return
-        if (!window.confirm(tt('confirm.cleanToolsSelected', { n: ids.length }))) return
+        const preview = await previewCleanup({ sessionIds: ids, area: 'tools' }, tt, toast)
+        if (!preview) return
+        setBatchBusy(true)
         try {
           const result = await request('cleanup-many', { method: 'POST', body: { sessionIds: ids, area: 'tools' } })
           toast(tt('action.cleaned', { n: result.moved, size: fmtBytes(result.bytes) }))
@@ -1990,13 +2001,19 @@ window.__ModuleLoader__.load({
           await loadOverview(false)
         } catch (caught) {
           toast(`${tt('error.prefix')}: ${caught.message}`)
+        } finally {
+          setBatchBusy(false)
         }
       }, [selected, loadOverview, toast, tt])
 
       const deleteSelected = useCallback(async () => {
         const ids = [...selected]
         if (ids.length === 0) return
-        if (!window.confirm(tt('confirm.deleteSelected', { n: ids.length }))) return
+        const rows = overview?.sessions ?? []
+        const live = ids.filter((id) => rows.find((r) => r.id === id)?.live).length
+        const skipped = live > 0 ? tt('confirm.skippedLive', { k: live }) : ''
+        if (!window.confirm(tt('confirm.deleteSelected', { n: ids.length, skipped }))) return
+        setBatchBusy(true)
         try {
           const result = await request('session-delete-many', { method: 'POST', body: { ids } })
           const failed = Array.isArray(result.failed) ? result.failed.length : Number(result.failed ?? 0)
@@ -2006,8 +2023,10 @@ window.__ModuleLoader__.load({
           await loadOverview(false)
         } catch (caught) {
           toast(`${tt('error.prefix')}: ${caught.message}`)
+        } finally {
+          setBatchBusy(false)
         }
-      }, [selected, detailId, loadOverview, toast, tt])
+      }, [selected, overview, detailId, loadOverview, toast, tt])
 
       const runScan = useCallback(async () => {
         setScan({ done: 0, total: 0 })
@@ -2163,8 +2182,8 @@ window.__ModuleLoader__.load({
               h('span', null, tt('sessions.selected', { n: selected.size, size: fmtBytes(selectedBytes) })),
               h('span', { style: { flex: 1 } }),
               h(Btn, { variant: 'ghost', onClick: () => setSelected(new Set()) }, tt('action.clear')),
-              h(Btn, { variant: 'ghost', onClick: cleanToolsSelected }, tt('action.cleanToolsSelected')),
-              h(Btn, { variant: 'danger', onClick: deleteSelected }, tt('action.deleteSelected')))
+              h(Btn, { variant: 'ghost', onClick: cleanToolsSelected, disabled: batchBusy }, tt('action.cleanToolsSelected')),
+              h(Btn, { variant: 'danger', onClick: deleteSelected, disabled: batchBusy }, tt('action.deleteSelected')))
             : null,
 
           loading && !overview ? h(Skel, null) : null,
@@ -2204,6 +2223,7 @@ window.__ModuleLoader__.load({
                       onToggle: toggle,
                       onOpen: setDetailId,
                       onDelete: deleteSession,
+                      busy: batchBusy,
                     }))))))
             : null,
 

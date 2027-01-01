@@ -18,9 +18,9 @@ function fakeResponse() {
   }
 }
 
-const loopbackReq = (method = 'GET') => ({
+const loopbackReq = (method = 'GET', url = `${ROUTE_BASE}/health`) => ({
   method,
-  url: `${ROUTE_BASE}/health`,
+  url,
   socket: { remoteAddress: '127.0.0.1' },
 })
 
@@ -32,29 +32,44 @@ const mod = await import(pathToFileURL(path.join(here, '..', 'index.js')).href)
 assert.ok(mod.inject.includes('connection'), 'inject must include connection')
 
 // --- 2. A rejection status propagates as the HTTP status, handler not reached ---
+// Every route makeRoutes() exposes must run the requestRejection() gate before
+// its own business logic, so a rejected caller always gets the rejection status
+// no matter which route (or method) it hits.
+const GET_ROUTES = new Set([
+  'health', 'overview', 'session', 'untracked', 'duplicates',
+  'trash-list', 'c-drive-usage', 'folder', 'file',
+])
+const methodFor = (routePath) => {
+  const name = routePath.slice(ROUTE_BASE.length + 1).split('?')[0]
+  return GET_ROUTES.has(name) ? 'GET' : 'POST'
+}
+
 let rejectStatus = 403
 const rejectingCtx = { connection: { requestRejection: () => rejectStatus } }
 const routes = makeRoutes(rejectingCtx, service)
+assert.ok(routes.length > 0, 'makeRoutes() must expose at least one route')
 const health = routes.find((r) => r.path === `${ROUTE_BASE}/health`)
 assert.ok(health, 'health route registered')
 
+for (const route of routes) {
+  const expectedMethod = methodFor(route.path)
+  const otherMethod = expectedMethod === 'GET' ? 'POST' : 'GET'
+  for (const method of [expectedMethod, otherMethod]) {
+    for (const status of [403, 401]) {
+      rejectStatus = status
+      const res = fakeResponse()
+      await route.handler(loopbackReq(method, route.path), res)
+      assert.equal(res.status, status, `${method} ${route.path} must return HTTP ${status} on rejection`)
+      assert.match(res.body, /untrusted or unauthenticated/, `${method} ${route.path} rejection body explains why`)
+    }
+  }
+}
+
 let res = fakeResponse()
+rejectStatus = 403
 await health.handler(loopbackReq('GET'), res)
 assert.equal(res.status, 403, '403 rejection must become HTTP 403')
 assert.match(res.body, /untrusted or unauthenticated/, 'error body explains rejection')
-
-rejectStatus = 401
-res = fakeResponse()
-await health.handler(loopbackReq('GET'), res)
-assert.equal(res.status, 401, '401 rejection must be preserved')
-
-// A mutating route must also be gated (this is the CSRF scenario).
-const trash = routes.find((r) => r.path === `${ROUTE_BASE}/trash`)
-assert.ok(trash, 'trash route registered')
-res = fakeResponse()
-await trash.handler(loopbackReq('POST'), res)
-assert.equal(res.status, 401, 'POST /trash must be gated too (current rejectStatus = 401)')
-assert.match(res.body, /untrusted or unauthenticated/)
 
 // --- 3. undefined admission lets the real handler run ---
 const admittingCtx = { connection: { requestRejection: () => undefined } }
@@ -72,4 +87,4 @@ res = fakeResponse()
 await headlessHealth.handler(loopbackReq('GET'), res)
 assert.equal(res.status, 200, 'headless context without connection does not crash')
 
-console.log('security-smoke: PASS (requestRejection gate enforced on all routes)')
+console.log(`security-smoke: PASS (requestRejection gate enforced on all ${routes.length} routes)`)

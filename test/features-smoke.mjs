@@ -19,6 +19,9 @@ await mkdir(work, { recursive: true })
 
 const T0 = 1_700_000_000_000
 const header = { version: 1, id: 'session-feat', createdAt: T0, cwd: work, isSeeded: false }
+// NOTE: `records` is shared across the C-drive and delete-session segments below
+// (both push into it), so a later segment can change an earlier segment's corpus.
+// Any NEW segment must build its own ctx + records array (see records2/records3).
 const records = [{ header, live: false, persisted: true }]
 const revisions = [{ header, revision: 12, eventCount: 2, sizeBytes: 1024 }]
 const ctx = {
@@ -683,6 +686,56 @@ const expireRemaining = await reloaded.listTrash({})
 assert.equal(expireRemaining.stale.count, 0, 'nothing is stale after the purge')
 assert.equal(expireRemaining.items.length, 1, 'the fresh entry stays in the recycle bin')
 assert.notEqual(expireRemaining.items[0].id, expiredTrash.id)
+
+// --- cleanup only touches registered artifacts (design pin) ----------------
+// A file that physically exists under tools/ but was never declared is NOT
+// cleaned up: cleanup walks the index, not the directory. This test pins that
+// design in place. If cleanup ever becomes directory-based, update the
+// `unregistered` assertion below (it is expected to keep the file today).
+const cleanWork = path.join(root, 'clean-work')
+const cleanHome = path.join(root, 'clean-home')
+await mkdir(cleanWork, { recursive: true })
+await mkdir(cleanHome, { recursive: true })
+const cleanId = 'session-cleanup-blindspot'
+const cleanHeader = { version: 1, id: cleanId, createdAt: T0, cwd: cleanWork, isSeeded: false }
+const cleanRecords = [{ header: cleanHeader, live: false, persisted: true }]
+const ctxClean = {
+  logger: { warn() {} },
+  get(key) {
+    if (key === 'sessionQuery') return {
+      listSessions: async () => cleanRecords,
+      readSession: async (id) => (id === cleanId
+        ? { session: cleanHeader, inheritedEventCount: 0, events: [{ type: 'turn/start', data: { turn: 1 }, time: T0 }] }
+        : undefined),
+      readTitle: async () => undefined,
+    }
+    if (key === 'sessionPersistence') return { list: async () => [], stat: async () => undefined }
+    if (key === 'sessions') return { list: () => [], get: () => undefined }
+    if (key === 'tools') return null
+    return undefined
+  },
+}
+const cleanVault = createVault(ctxClean, { dshHome: cleanHome, roots: [cleanWork], autoScan: false })
+await cleanVault.load()
+await cleanVault.scanNow({ force: true, max: 5 })
+const cleanDetail = await cleanVault.sessionDetail(cleanId)
+const cleanFolder = cleanDetail?.session?.folder
+assert.ok(cleanFolder, 'the cleanup-blindspot session has a workspace folder')
+const cleanTools = path.join(cleanFolder, 'tools')
+await mkdir(cleanTools, { recursive: true })
+const registeredTool = path.join(cleanTools, 'registered.txt')
+const unregisteredTool = path.join(cleanTools, 'unregistered.txt')
+await writeFile(registeredTool, 'registered')
+await writeFile(unregisteredTool, 'unregistered')
+await cleanVault.declare({ sessionId: cleanId, path: registeredTool })
+
+const blindCleanup = await cleanVault.cleanup({ sessionId: cleanId, area: 'tools' })
+assert.equal(blindCleanup.moved, 1, 'cleanup moves exactly the one registered tool artifact')
+assert.equal(existsSync(registeredTool), false, 'the registered tool artifact is moved to the recycle bin')
+assert.equal(existsSync(unregisteredTool), true, 'a physically present but unregistered file stays: cleanup only touches indexed artifacts')
+
+const blindDry = await cleanVault.cleanup({ sessionId: cleanId, area: 'tools', dry: true })
+assert.equal(blindDry.count, 0, 'a dry-run after cleanup reports nothing left in the index to move')
 
 await rm(root, { recursive: true, force: true })
 console.log('feature smoke test passed: folder trash, sorted recycle bin, restore folder, C-drive usage plan, safe cache cleanup')
